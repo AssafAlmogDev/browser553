@@ -4,7 +4,8 @@ const path = require('path'), root = path.join(__dirname, '..'), to = path.resol
   const { packager } = await import('@electron/packager'), { flipFuses, FuseVersion, FuseV1Options } = await import('@electron/fuses');
   const [out] = await packager({
     dir: root, out: to, name: 'Browser553', platform: 'win32', arch: 'x64', overwrite: true, asar: { unpack: '**/*.node' }, prune: true, icon: path.join(root, 'build/icon.ico'),
-    ignore: [/^\/(dist|test|scripts|build|\.claude|\.git|\.gitignore|release\.zip|build-info\.json)($|\/)/, /\.map$/, /\.d\.ts$/, /\.md$/, /prebuilds[\\/](darwin|linux|android|win32-(ia32|arm))/],
+    // Only the browser itself goes in, whatever else lies in this folder.
+    ignore: (f) => !!f && (!/^\/(src|ui|extensions|node_modules|package\.json)($|\/)/.test(f) || /\.map$|\.d\.ts$|\.md$/.test(f) || /prebuilds[\\/](darwin|linux|android|win32-(ia32|arm))/.test(f) || /^\/node_modules\/(electron|@electron\/packager|@electron\/fuses|\.bin|\.cache)($|\/)/.test(f)),
     win32metadata: { CompanyName: 'Browser553', FileDescription: 'Browser553', ProductName: 'Browser553' },
   });
   // Close doors a browser does not need, and encrypt cookies on disk.
