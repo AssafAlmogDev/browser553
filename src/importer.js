@@ -32,7 +32,7 @@ const isId = (s) => /^[a-p]{32}$/.test(s);
 function source(id) {
   const [key, name = ''] = String(id).split('|');
   if (!Object.hasOwn(BROWSERS, key) || !profiles(key).includes(name)) throw new Error('Unknown profile');
-  return { key, fox: isFox(key), dir: path.join(BROWSERS[key][1](), name) };
+  return { key, name, fox: isFox(key), root: BROWSERS[key][1](), extPage: BROWSERS[key][2], pwPage: BROWSERS[key][3], dir: path.join(BROWSERS[key][1](), name) };
 }
 function profiles(key) {
   const root = BROWSERS[key][1](), has = (d) => fs.existsSync(path.join(root, d, isFox(key) ? 'places.sqlite' : 'Preferences'));
@@ -138,7 +138,7 @@ async function scan() {
     for (const p of profiles(key)) {
       const dir = path.join(root(), p), many = profiles(key).length > 1;
       let bookmarks = 0; try { bookmarks = (fox ? await foxBookmarks(dir) : readBookmarks(dir)).length; } catch {}
-      out.push({ id: key + '|' + p, browser: label, name: label + (many ? ' – ' + (names[p]?.name || p.replace(/^[a-z0-9]+\./, '') || 'Main') : ''), fox, extPage, pwPage, bookmarks,
+      out.push({ id: key + '|' + p, browser: label, name: label + (many ? ' – ' + (names[p]?.name || p.replace(/^[a-z0-9]+\./, '') || 'Main') : ''), fox, extPage, pwPage, bookmarks, google: (!fox && key !== 'edge' && names[p]?.user_name) || '',
         history: fs.existsSync(path.join(dir, fox ? 'places.sqlite' : 'History')), extensions: fox ? [] : listExtensions(dir).map(({ id, name, mv }) => ({ id, name, mv })),
         siteData: !fox && SITE_DATA.some((d) => fs.existsSync(path.join(dir, d))), cookies: fox && fs.existsSync(path.join(dir, 'cookies.sqlite')) });
     }
@@ -225,7 +225,7 @@ async function setCookies(ses, cookies) {
 
 // Listens on this PC only, with a one-time secret, and only while the Import page is waiting.
 class Bridge {
-  async start(ses, onDone) {
+  async start(ses, onDone, more = {}) {
     await this.stop();
     const token = crypto.randomBytes(24).toString('hex');
     this.server = http.createServer((req, res) => {
@@ -250,7 +250,7 @@ class Bridge {
     fs.mkdirSync(folder, { recursive: true });
     const src = path.join(__dirname, '../extensions/bridge');
     for (const f of fs.readdirSync(src)) fs.writeFileSync(path.join(folder, f), fs.readFileSync(path.join(src, f)));
-    fs.writeFileSync(path.join(folder, 'config.js'), `const BRIDGE = ${JSON.stringify({ port: this.server.address().port, token })};\n`);
+    fs.writeFileSync(path.join(folder, 'config.js'), `const BRIDGE = ${JSON.stringify({ port: this.server.address().port, token, until: Date.now() + 20 * 60e3, ...more })};\n`);
     return folder;
   }
   async stop() {
@@ -291,4 +291,5 @@ function importPasswords(text, vault) {
   return count;
 }
 
-module.exports = { scan, source, readBookmarks, foxBookmarks, foxCookies, parseBookmarksFile, readHistory, importExtensions, stageSiteData, applySiteData, setCookies, Bridge, importPasswords, parseCSV };
+const rootOf = (key) => BROWSERS[key][1]();
+module.exports = { rootOf, scan, source, readBookmarks, foxBookmarks, foxCookies, parseBookmarksFile, readHistory, importExtensions, stageSiteData, applySiteData, setCookies, Bridge, importPasswords, parseCSV };

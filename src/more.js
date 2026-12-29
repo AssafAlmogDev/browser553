@@ -1,7 +1,7 @@
 'use strict';
 // Everything added in version 2: commands for the interface, the right-click menu, and saving pages and pictures in any format.
 const fs = require('fs'), path = require('path'), os = require('os'), { fileURLToPath } = require('url'), { randomUUID } = require('crypto');
-const { app, dialog, shell, clipboard, Menu, safeStorage, ClipboardItem } = require('electron'), { uninstallExtension } = require('electron-chrome-web-store');
+const { app, screen, dialog, shell, clipboard, Menu, safeStorage, ClipboardItem } = require('electron'), { uninstallExtension } = require('electron-chrome-web-store');
 const protect = require('./protect'), stats = require('./stats'), backup = require('./backup'), system = require('./system'), { pip } = require('./pip'), { kindOf, extOf, ffmpeg, untar, freeName, TO, RISKY } = require('./files');
 const READABILITY = path.join(__dirname, 'readability.txt'); let readability;
 
@@ -10,7 +10,7 @@ module.exports = (ctx, CMD, x) => {
   const set = (k, v) => { ctx.settings.data = { ...settings(), [k]: v }; ctx.settings.save(); saveSettings({}); };
   ctx.set = set; const toast = (w, t) => w.send('toast', t), front = (w) => w.active;
 
-  require('./upload')(ctx, CMD); require('./cookies')(ctx, CMD);
+  require('./upload')(ctx, CMD); require('./cookies')(ctx, CMD); require('./apps')(ctx, CMD);
   // ---------- protected sites ----------
   const handed = new Map();
   ctx.isProtected = (url) => protect.isProtected(url, settings()) && !!protect.chosen(settings());
@@ -68,7 +68,7 @@ module.exports = (ctx, CMD, x) => {
     if (p.misspelledWord) { p.dictionarySuggestions.slice(0, 5).forEach((s) => add(s, () => wc.replaceMisspelling(s))); add('Add to dictionary', () => wc.session.addWordToSpellCheckerDictionary(p.misspelledWord)); sep(); }
     if (p.linkURL && !/^javascript:/i.test(p.linkURL)) { const u = p.linkURL.replace(/^mailto:|^tel:/i, ''); add(/^mailto:/i.test(p.linkURL) ? 'Copy email address' : /^tel:/i.test(p.linkURL) ? 'Copy phone number' : 'Copy link address', () => clipboard.writeText(u)); if (p.linkText && p.linkText.trim() && p.linkText.trim() !== u) add('Copy link text', () => clipboard.writeText(p.linkText.trim())); }
     if (isWeb(p.linkURL)) {
-      add('Open link in new tab', () => win.addTab({ url: p.linkURL, after: t, active: false })); add('Open link in split screen', () => win.split(win.addTab({ url: p.linkURL, after: t, active: false }))); add('Open link in private window', () => ctx.newWindow({ isPrivate: true, urls: [p.linkURL] }));
+      add('Open link in new tab', () => win.addTab({ url: p.linkURL, after: t, active: false })); add('Open link in split screen', () => win.split(win.addTab({ url: p.linkURL, after: t, active: false }))); if (!win.isPrivate) add('Open link in private tab', () => win.addTab({ url: p.linkURL, after: t, priv: true, active: false })); add('Open link in private window', () => ctx.newWindow({ isPrivate: true, urls: [p.linkURL] }));
       add('Save link as…', () => ctx.saveAs(t, p.linkURL, undefined, true)); add('Make a QR code', () => win.open('tool/?t=qr&text=' + encodeURIComponent(p.linkURL))); }
     sep();
     if (p.mediaType === 'image') {
@@ -91,7 +91,7 @@ module.exports = (ctx, CMD, x) => {
       if (web) { add('Copy page address', () => clipboard.writeText(t.url)); add('Clean reading', () => CMD.reader(win)); add('Coupons for this shop', () => win.open('prices/?shop=' + encodeURIComponent(new URL(t.url).hostname.replace(/^www\./, '')))); add('Watch this price', () => CMD.priceHere(win).then((r) => { if (!r || !r.value) return toast(win, 'No price was found on this page.'); ctx.priceTool.watch(r); toast(win, 'Watching this price'); }).catch((e) => toast(win, e.message))); add('Save page as', [['pdf', 'PDF'], ['html', 'Web page with pictures'], ['mhtml', 'One file (MHTML)'], ['png', 'Picture of the whole page'], ['txt', 'Plain text'], ['md', 'Markdown']].map(([k, label]) => ({ label, click: () => ctx.savePage(t, k) }))); }
       add('Print…', () => wc.print()); sep();
     }
-    if (!win.isPrivate) { const e = ctx.extensions.getContextMenuItems(wc, p); if (e.length) { items.push(...e); sep(); } }
+    if (!t.hush) { const e = ctx.extensions.getContextMenuItems(wc, p); if (e.length) { items.push(...e); sep(); } }
     if (web && !p.isEditable) add('Hide something on this page…', () => t.pick()); add('Inspect', () => wc.inspectElement(p.x, p.y)); while (items.length && items.at(-1).type === 'separator') items.pop(); return items;
   };
   // Many sites lay a picture, button or empty box over a link, and then Chromium reports no link at all. Look underneath, and inside cards with one link.
@@ -176,8 +176,15 @@ module.exports = (ctx, CMD, x) => {
     docs: (_w, kind) => ctx.docs.list(kind), doc: (_w, id) => ctx.docs.read(id), docSave: (_w, d) => ctx.docs.save(d), docRemove: (_w, id) => ctx.docs.remove(id),
     // --- files ---
     fileOpen: async (w) => { w.hideOverlay(); const r = await dialog.showOpenDialog(w.win, { properties: ['openFile', 'multiSelections'] }); if (!r.canceled) r.filePaths.forEach((p) => ctx.openPath(w, p, w.active)); }, filesDropped: (w, l) => { for (const p of [].concat(l).slice(0, 30)) if (typeof p === 'string' && path.isAbsolute(p)) ctx.openPath(w, p, w.active); },
+    // Attachments dragged out of mail or chat apps have no place on the disk yet.
+    bytesDropped: async (w, name, bytes) => { const b = Buffer.from(bytes); if (b.length > 1e9) throw new Error('That is too big. Save it first.'); const d = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'browser553-drop-')), p = path.join(d, path.basename(String(name || 'file')).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 150) || 'file'); await fs.promises.writeFile(p, b); ctx.openPath(w, p, w.active); },
+    linksDropped: (w, l) => { for (const u of [].concat(l).slice(0, 20)) if (isWeb(String(u))) w.addTab({ url: toUrl(u), after: w.active }); },
+    // The empty part of the tab strip moves the window, but Windows never drops files on such a place. So it only becomes one while the mouse itself is over the toolbar; this waits until the mouse has left.
+    stripLeft: (w, r) => new Promise((done) => { const t = setInterval(() => { if (w.closing || w.win.isDestroyed()) { clearInterval(t); return done(); } const p = screen.getCursorScreenPoint(), b = w.win.getContentBounds(); if (p.x < b.x + r.x || p.y < b.y + r.y || p.x >= b.x + r.x + r.w || p.y >= b.y + r.y + r.h) { clearInterval(t); done(); } }, 150); }),
     fileAdd: (_w, p) => { if (!path.isAbsolute(String(p))) throw new Error('Not a file'); return ctx.files.add(p); }, fileInfo: (_w, id) => { if (/^[\d.]+$/.test(id)) { const d = ctx.downloads.list.find((k) => String(k.id) === id); if (d) id = ctx.files.add(d.path); } return { id, ...ctx.files.info(id) }; },
     fileSave: (w, id, bytes, o) => ctx.files.save(w, id, bytes, o), fileNew: async (w, name, bytes) => { const to = await place(w, String(name), true); if (!to) return null; await fs.promises.writeFile(to, Buffer.from(bytes)); note(to); return path.basename(to); }, fileMake: (w, id, type, o) => ctx.files.make(w, id, String(type), o), fileShow: (_w, id) => shell.showItemInFolder(ctx.files.path(id)), fileApp: (_w, id) => { const p = ctx.files.path(id); return RISKY.test(p) ? shell.showItemInFolder(p) : shell.openPath(p); },
+    // A recording in the format you chose. ffmpeg does the converting.
+    mediaNew: async (w, name, bytes) => { if (!ffmpeg()) throw new Error('This format needs the free program ffmpeg. Save as WAV or WebM, or install it with: winget install Gyan.FFmpeg'); if (!/\.(mp3|wav|m4a|ogg|opus|flac|mp4|mkv|gif)$/i.test(String(name))) throw new Error('That format isn’t possible.'); const to = await place(w, String(name), true); if (!to) return null; const tmp = path.join(os.tmpdir(), `browser553-${Date.now()}.webm`); try { await fs.promises.writeFile(tmp, Buffer.from(bytes)); await ctx.files.convert(tmp, to, { quality: 85 }); } finally { fs.promises.rm(tmp, { force: true }); } note(to); return path.basename(to); },
     fileZip: (_w, id) => ctx.files.zipList(id), fileUnzip: (_w, id) => ctx.files.unzip(id), fileText: (_w, id) => ctx.files.docText(id), fileUrl: (w, id) => { w.addTab({ url: ctx.files.url(ctx.files.path(id)), after: w.active }); }, filePaint: (w, id) => { w.addTab({ url: 'browser553://paint/?f=' + id, after: w.active }); },
     // Shows a saved web page from your PC the way a website would look, without giving it any of Browser553's powers.
     fileRender: async (_w, id) => fs.promises.readFile(ctx.files.path(id), 'utf8'),
@@ -185,7 +192,7 @@ module.exports = (ctx, CMD, x) => {
     // --- prices ---
     coupons: (w, shop) => ctx.priceTool.coupons(shop, (r) => ctx.broadcast('coupons', r, 'prices')),
     couponVote: (_w, shop, code, v) => { const l = ctx.settings.data.couponVotes; l[`${shop}:${code}`.toLowerCase().replace(/:.*$/, (x) => x.toUpperCase())] = [1, 0, -1].includes(v) ? v : 0; ctx.settings.save(); },
-    priceHere: (w) => (isWeb(w.active.url) ? ctx.priceTool.here(w.active) : null), priceWatch: (_w, p, target) => ctx.priceTool.watch(p, target), prices: () => ({ list: ctx.prices.data, shops: ctx.priceTool.every().map(([name, url]) => ({ name, url, il: /\.il\//.test(url) })), money: ctx.priceTool.money(), region: ctx.priceTool.region() }), priceDrop: (_w, id) => { ctx.prices.data = ctx.prices.data.filter((p) => p.id !== id); ctx.priceTool.changed(); }, priceTarget: (_w, id, v) => { const p = ctx.prices.data.find((k) => k.id === id); if (p) { p.target = +v || 0; ctx.priceTool.changed(); } }, priceCheck: () => ctx.priceTool.checkAll(true), priceCompare: (_w, q) => ctx.priceTool.compare(q, (r) => broadcast('compare', r, 'prices')), priceAdd: async (_w, u) => { const url = toUrl(u); if (!isWeb(url)) throw new Error('That address isn’t valid.'); const p = await ctx.priceTool.look(url, require('./prices').code('product'), (r) => r.value > 0); if (!p || !p.value) throw new Error('No price was found on that page.'); ctx.priceTool.watch({ ...p, url }); }, rates: async () => ctx.priceTool.rates(),
+    priceHere: (w) => (isWeb(w.active.url) ? ctx.priceTool.here(w.active) : null), priceWatch: (_w, p, target) => ctx.priceTool.watch(p, target), prices: () => ({ list: ctx.prices.data, shops: ctx.priceTool.choice().map(([name, url]) => ({ name, url })), money: ctx.priceTool.money(), region: ctx.priceTool.region(), home: require('./prices').home(), countries: require('./prices').COUNTRIES, langs: require('./prices').LANGS }), priceDrop: (_w, id) => { ctx.prices.data = ctx.prices.data.filter((p) => p.id !== id); ctx.priceTool.changed(); }, priceTarget: (_w, id, v) => { const p = ctx.prices.data.find((k) => k.id === id); if (p) { p.target = +v || 0; ctx.priceTool.changed(); } }, priceCheck: () => ctx.priceTool.checkAll(true), priceCompare: (_w, q) => ctx.priceTool.compare(q, (r) => broadcast('compare', r, 'prices')), priceAdd: async (_w, u) => { const url = toUrl(u); if (!isWeb(url)) throw new Error('That address isn’t valid.'); const p = await ctx.priceTool.look(url, require('./prices').code('product'), (r) => r.value > 0); if (!p || !p.value) throw new Error('No price was found on that page.'); ctx.priceTool.watch({ ...p, url }); }, rates: async () => ctx.priceTool.rates(),
     // --- AI ---
     aiDrive: (_w, s) => { if (['running', 'paused', 'you', 'stop'].includes(s)) ctx.mcp.drive(s); }, aiWatch: () => { const t = ctx.mcp.live?.tab; if (t && t.win.tabs.includes(t)) { t.win.activate(t); t.win.win.focus(); } },
     mcp: () => ctx.mcp.info(), mcpKey: () => { ctx.mcp.newToken(); return ctx.mcp.info(); },

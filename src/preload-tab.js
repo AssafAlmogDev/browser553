@@ -2,7 +2,7 @@
 // Runs in every tab. Web pages get nothing from it; only browser553:// pages get the API.
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
-if (location.protocol === 'browser553:' && !['file', 'icon'].includes(location.hostname)) {
+if (location.protocol === 'browser553:' && !['file', 'icon', 'sketch'].includes(location.hostname)) {
   contextBridge.exposeInMainWorld('browser553', {
     call: (cmd, ...args) => ipcRenderer.invoke('browser553', cmd, ...args),
     on: (name, fn) => ipcRenderer.on('browser553:' + name, (_e, data) => fn(data)),

@@ -39,7 +39,7 @@ class Icons {
   }
   async serve(req, u, ses, isPrivate) {
     if (u.pathname !== '/' + this.key) return new Response('', { status: 404 });
-    const b = await this.best(u.searchParams.get('u') || '', (isPrivate ? '' : u.searchParams.get('h')) || '', ses, isPrivate);
+    isPrivate ||= u.searchParams.has('p'); const b = await this.best(u.searchParams.get('u') || '', (isPrivate ? '' : u.searchParams.get('h')) || '', ses, isPrivate);
     return b ? new Response(b, { headers: { 'Content-Type': kind(b), 'Cache-Control': 'max-age=86400', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox" } }) : new Response('', { status: 404 });
   }
 }

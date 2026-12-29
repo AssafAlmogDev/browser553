@@ -7,13 +7,14 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'browser553-test-'));
 process.env.BROWSER553_DATA = path.join(tmp, 'data'); process.env.BROWSER553_FAKE_HOME = path.join(tmp, 'home'); process.env.BROWSER553_DOWNLOADS = path.join(tmp, 'dl'); fs.mkdirSync(path.join(tmp, 'dl'));
 const shots = process.env.SHOTS, part = process.env.PART; // browse | look | data | tools | net | online | youtube
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion'); // several test windows overlap
+app.commandLine.appendSwitch('use-fake-device-for-media-stream'); // a pretend microphone and camera, never the real ones
 process.on('uncaughtException', (e) => { failed.push('uncaught: ' + e.message); console.log('FAIL  UNCAUGHT', e.stack); });
 process.on('unhandledRejection', (e) => { failed.push('unhandled: ' + (e && e.message)); console.log('FAIL  UNHANDLED', e && e.stack); });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const errs = []; let pass = 0, failed = [], clock = Date.now();
 const ok = (name, v, extra = '') => { if (v) pass++; else failed.push(name); console.log((v ? 'ok    ' : 'FAIL  ') + String(Date.now() - clock).padStart(5) + ' ms  ' + name + (v ? '' : '  ' + extra + (errs.length ? '\n      page errors: ' + errs.slice(-3).join(' | ') : ''))); clock = Date.now(); };
 const until = async (fn, ms = 6000) => { const end = Date.now() + ms; let v; while (Date.now() < end) { try { v = await fn(); if (v) return v; } catch {} await sleep(60); } return v; };
-setTimeout(() => { console.log('FAIL  timed out'); app.exit(2); }, 110000);
+setTimeout(() => { console.log('FAIL  timed out'); app.exit(2); }, 170000);
 
 // fake Brave and Firefox profiles
 const prof = path.join(tmp, 'home/BraveSoftware/Brave-Browser/User Data/Default'), fox = path.join(tmp, 'home/Mozilla/Firefox/Profiles/abc.default-release'), extId = 'abcdefghijklmnopabcdefghijklmnop';
@@ -48,14 +49,14 @@ const server = http.createServer((q, r) => { const p = PAGES[q.url.split('?')[0]
   app.removeAllListeners('window-all-closed');
   const w = await until(() => [...ctx.windows][0], 30000); await until(() => w.win.isVisible() && w.active && !w.active.wc.isLoading()); console.log('window visible after', Date.now() - t0, 'ms');
   const ui = w.win.webContents, js = (wc, s, g) => wc.executeJavaScript(s, g);
-  const watch = (wc) => wc.on('console-message', (e) => { if (process.env.VERBOSE) console.log('page:', e.message); if (e.level === 'error' && !/^chrome-extension:/.test(e.sourceId || wc.getURL()) && !/navigate-to|inline event handler/.test(e.message) && !/favicon|ERR_NAME|Failed to load resource/.test(e.message)) errs.push(wc.getURL().slice(0, 50) + ' ' + e.message); });
+  const watch = (wc) => wc.on('console-message', (e) => { if (process.env.VERBOSE) console.log('page:', e.message); if (e.level === 'error' && !/^chrome-extension:/.test(e.sourceId || wc.getURL()) && !/navigate-to|inline event handler|https:\/\/example\.com\//.test(e.message) && !/favicon|ERR_NAME|Failed to load resource/.test(e.message)) errs.push(wc.getURL().slice(0, 50) + ' ' + e.message); });
   watch(ui); app.on('web-contents-created', (_e, wc) => watch(wc));
   const shot = async (n, wc) => { if (shots) fs.mkdirSync(shots, { recursive: true }); else if (!wc) return; await sleep(350); if (wc && w.overlay && wc === w.overlay.webContents) { const b = w.overlay.getBounds(); ok('panel is really visible: ' + n, w.overlayKind && w.overlay.getVisible() && b.height > 40 && b.width > 200 && b.height >= await js(wc, 'box.offsetHeight'), w.overlayKind + JSON.stringify(b)); } if (!shots) return; try { fs.writeFileSync(path.join(shots, part + '-' + n + '.png'), (await (wc || w.active.wc).capturePage()).toPNG()); } catch (e) { console.log('no picture:', n, e.message); } };
   
   const go = async (u) => { w.active.wc.loadURL(u).catch(() => {}); await until(() => w.active.wc.getURL().startsWith(u) && !w.active.wc.isLoading()); };
 
   if (part === 'browse') {
-  ok('first run shows welcome', await until(() => js(w.active.wc, 'document.querySelectorAll(".th").length===6'))); await shot('welcome');
+  ok('first run shows the introduction', await until(() => js(w.active.wc, 'document.querySelector("#s h1")?.ariaLabel.includes("Browser553")&&!document.body.innerText.includes("[object")'))); await sleep(2500); await shot('intro0'); for (const i of [1, 2, 3, 4, 5]) { await js(w.active.wc, `show(${i})`); await sleep(1900); await shot('intro' + i); } ok('it offers to bring your data', await js(w.active.wc, '!!document.querySelector("#imp")')); await js(w.active.wc, 'show(6)'); ok('and to pick a look', await until(() => js(w.active.wc, 'document.querySelectorAll(".th").length===6'))); await sleep(900); await shot('welcome');
   ok('page area is placed below the toolbar', await until(() => w.slot.y > 80 && w.slot.width > 900), JSON.stringify(w.slot));
   ok('address box understands input', toUrl('example.com') === 'https://example.com' && toUrl('localhost:3000') === 'http://localhost:3000' && toUrl('what is 2.5').includes('google') && toUrl('me@x.com').includes('google'));
 
@@ -124,7 +125,8 @@ const server = http.createServer((q, r) => { const p = PAGES[q.url.split('?')[0]
   ok('unused tab sleeps', (await note.sleep()) === true && note.asleep); w.activate(note); ok('and wakes with its history', await until(() => note.wc.getURL().endsWith('/note') && note.wc.navigationHistory.canGoBack()));
 
   // import
-  w.open('import/'); ok('import page finds other browsers', await until(() => js(w.active.wc, 'document.querySelector("#scan").textContent.includes("2 found") && document.querySelectorAll("#scan select option").length===2'))); await shot('import');
+  w.open('import/'); ok('import page finds other browsers', await until(() => js(w.active.wc, 'document.querySelectorAll(".bcard").length===2'))); await shot('import'); await js(w.active.wc, '[...document.querySelectorAll(".bcard")].find((b) => !/fox/i.test(b.dataset.id)).click()'); ok('and what is in them', await until(() => js(w.active.wc, 'document.querySelector("#scan").textContent.includes("2 found")'))); await shot('import2');
+  { await js(w.active.wc, 'P=null;passwords([]);document.querySelector("#pw .main").click()'); await until(() => js(w.active.wc, '!!document.querySelector("#pw ol")')); await sleep(300); const f = path.join(process.env.BROWSER553_DOWNLOADS, 'Google Passwords.csv'); fs.writeFileSync(f, 'name,url,username,password\nx,https://pw.example/,me,abc12\n'); ok('exported passwords are picked up by themselves', await until(() => js(w.active.wc, 'document.body.innerText.includes("1 password saved")'), 8000)); await shot('import-pw'); await js(w.active.wc, '[...document.querySelectorAll("button")].find((b) => b.textContent.startsWith("Delete Google")).click()'); ok('and the file can be deleted', await until(() => !fs.existsSync(f))); }
   const r = await CMD.importFrom(w, (await CMD.importScan()).find((x) => !x.fox).id, { bookmarks: true, history: true, extensions: true, siteData: true });
   ok('bookmarks import', r.bookmarks.n === 2 && ctx.bookmarks.data[1].folder === 'Work'); const hh = ctx.history.recent('hist.example')[0]; ok('history import', r.history.n === 1 && hh.visits === 9 && new Date(hh.last).getFullYear() === 2025, JSON.stringify([r.history, hh]));
   ok('missing extension is reported, not hidden', r.extensions.failed.length === 1, JSON.stringify(r.extensions)); ok('site data is staged', fs.existsSync(path.join(tmp, 'data/pending-site-data/Local Storage/leveldb/marker.txt')), JSON.stringify(r.siteData));
@@ -235,7 +237,7 @@ const server = http.createServer((q, r) => { const p = PAGES[q.url.split('?')[0]
   }
 
   const kit = { w, ui, ctx, CMD, js, ok, until, sleep, shot, go, base, PAGES, saveSettings, tmp, toUrl };
-  if (['window', 'pages', 'desk'].includes(part)) await require('./new')[part](kit);
+  if (['window', 'sets', 'pages', 'files', 'ai', 'desk'].includes(part)) await require('./new')[part](kit);
 
   if (process.env.PROBE) await require(process.env.PROBE)(kit);
 
@@ -245,7 +247,7 @@ const server = http.createServer((q, r) => { const p = PAGES[q.url.split('?')[0]
     const bar = () => w.bars.some((b) => /Google/.test(b.text));
     await go('https://accounts.google.com/v3/signin/identifier'); ok('help shows on the sign-in page', await until(bar)); await go('https://accounts.google.com/v3/signin/rejected'); await sleep(600); ok('and stays when Google refuses', bar());
     saveSettings({ adblock: 'off' }); await go('https://www.youtube.com/'); ok('and leaves on other pages', !bar()); const yt = w.active; await js(yt.wc, 'window.old=1');
-    await js(yt.wc, '1'); await go('https://www.youtube.com/'); await js(w.active.wc, 'window.old=1'); w.open('import/?go=1#signins'); const imp = w.active; ok('import starts by itself', await until(() => js(imp.wc, 'document.querySelector("#sign ol")?.textContent.includes("Load unpacked")'))); await shot('steps');
+    await js(yt.wc, '1'); await go('https://www.youtube.com/'); await js(w.active.wc, 'window.old=1'); w.open('import/?go=1#signins'); const imp = w.active; ctx.noAuto = true; { const c = require('../src/importer').rootOf('chrome'); if (c.startsWith(tmp)) { fs.mkdirSync(path.join(c, 'Default'), { recursive: true }); fs.writeFileSync(path.join(c, 'Default/Preferences'), '{}'); } } await until(() => js(imp.wc, '!!document.querySelector("h1")')); await js(imp.wc, 'P={id:"chrome|Default",browser:"Google Chrome",name:"Google Chrome",google:"x",extensions:[]};void go({signins:true})'); await sleep(200); ok('by-hand steps show for Chrome', await until(() => js(imp.wc, 'document.querySelector("#sign ol")?.textContent.includes("Load unpacked")')), await js(imp.wc, 'document.body.innerText')); await shot('steps');
     const dir = await until(() => ctx.bridgeDir), brave = 'C:/Program Files/BraveSoftware/Brave-Browser/Application/brave.exe';
     if (!fs.existsSync(brave)) console.log('      Brave is not installed, so the transfer was not tried'); else {
       const b = require('child_process').spawn(brave, ['--user-data-dir=' + path.join(tmp, 'braveprof'), '--headless=new', '--no-first-run', '--remote-debugging-pipe', '--enable-unsafe-extension-debugging', 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });

@@ -6,6 +6,8 @@
 
 **A soft, fast Windows browser that you can change in every way.**
 
+Free and open source. No account, no tracking, nothing sent to us.
+
 ### [⬇ Download for Windows](https://github.com/AssafAlmogDev/browser553/releases/latest)
 
 Unpack `release.zip`, then run `Install.cmd`. No administrator rights needed.
@@ -15,6 +17,14 @@ Unpack `release.zip`, then run `Install.cmd`. No administrator rights needed.
 </div>
 
 ## Features
+
+### ✨ Your own AI, on your PC
+Give it a goal and watch it work step by step: use websites, make checklists, notes and files, draw charts, or run commands you allow. It finds Ollama, LM Studio and model files you already have, or recommends and downloads a free model that fits your PC. It asks before it sends, buys or deletes anything.
+
+<img src="docs/ai.png" width="800" alt="The AI working through a plan beside the page it opened">
+
+The website in this picture is made up.
+
 
 ### 🎨 Make it yours
 Pick a theme or make your own. Change the tabs, buttons, fonts, shortcuts and night mode.
@@ -41,8 +51,18 @@ Compare shops, find coupon codes and sales, and leave out any shop you don't lik
 
 <img src="docs/prices.png" width="800" alt="Price comparison with the cheapest offer on top">
 
+### 📄 Edit PDFs
+Draw, write, highlight, sign, cover things up, and move or remove pages.
+
+<img src="docs/pdf.png" width="800" alt="Drawing and writing on a PDF">
+
+### 📥 Bring your data
+A short introduction shows you around, then helps you move sign-ins, passwords and bookmarks from your other browser. With Brave and Edge the sign-ins come over by themselves.
+
+<img src="docs/intro.png" width="800" alt="The animated introduction">
+
 ### 🧰 Tools built in
-Paint, notebook, checklists, calendar, calculator, QR codes, PDF tools and more.
+Paint that tidies your shapes, notebook, checklists, calendar, calculators with graphs, a recorder, QR codes and more.
 
 <img src="docs/tools.png" width="800" alt="The tools menu">
 
@@ -62,7 +82,9 @@ Press `Ctrl+K` and type what you want. Shortcuts work on Hebrew and other keyboa
 | 🧲 **Torrents** | Opens magnet links and .torrent files |
 | 🧅 **Tor windows** | Hide your IP address and open .onion sites |
 | 💾 **Backup** | One file, encrypted with your password |
-| 📥 **Import** | Bring bookmarks, history, sign-ins and more from other browsers |
+| 🕶 **Private tabs** | One switch on a new tab makes just that tab private |
+| 🏷 **Your own addresses** | Type `game` to open a website, a file, or your own program |
+| ⚠ **Not secure** | Warns you before pages without encryption |
 | 🤖 **AI apps (MCP)** | Off by default. Watch what the AI does, and take over at any time |
 
 ## Install
@@ -81,6 +103,8 @@ The app isn't signed, so Windows may warn you the first time.
 |---|---|
 | `Ctrl+K` | Command palette |
 | `Ctrl+\` | Split screen |
+| `Ctrl+Shift+Y` | AI |
+| `Alt+A` | AI on top of everything |
 | `Alt+P` | Pop out video |
 | `Ctrl+Shift+M` | Sound mixer |
 | `Ctrl+Shift+K` | Clock and calendar |
@@ -95,6 +119,7 @@ You can change the shortcuts in Settings.
 - **Google** can refuse sign-in from browsers it doesn't know. Sign in with your usual browser, then use Import.
 - **Torrents** show your IP address to the people sharing.
 - **Privacy protection** makes you harder to follow, not invisible. If being identified would be dangerous, use the official Tor Browser.
+- **The AI** is only as clever as the model your PC can run. Small models make mistakes, so check important things.
 - **Converting video** needs ffmpeg on the PC.
 - **Coupon codes** come from the web and may be old. Some shops block price checks.
 
@@ -113,3 +138,7 @@ Built on Electron and Chromium. You need Node.js and Windows.
 | `scripts\update.cmd` | Get the newest engine with its security fixes |
 
 </details>
+
+## Licence
+
+[MIT](LICENSE). It also uses [work by other people](THIRD-PARTY.md).

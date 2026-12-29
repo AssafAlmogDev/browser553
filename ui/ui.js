@@ -41,8 +41,8 @@ function drawTabs() {
     el.setAttribute('aria-selected', on);
     el.classList.toggle('pinned', t.pinned); el.classList.toggle('asleep', t.asleep); el.classList.toggle('insplit', t.split); el.classList.toggle('isai', !!t.ai);
     const [ic, n, a] = el.children, spin = t.waiting || (t.loading && !t.icon && !t.page), key = spin ? 'load' : (t.page || t.icon || '') + '|' + (t.host || t.title)[0]; el.classList.toggle('loading', !!t.loading);
-    if (ic.dataset.k !== key) { ic.dataset.k = key; ic.replaceChildren(spin ? h('span', { className: 'spin' }) : t.page ? h('span', { className: 'fav own' }, icon(PAGE[t.page] || 'window')) : favicon(t.icon, t.host || t.title, t.host)); ic.style.display = 'grid'; }
-    if (n.textContent !== t.title) n.textContent = t.title;
+    if (ic.dataset.k !== key) { ic.dataset.k = key; ic.replaceChildren(spin ? h('span', { className: 'spin' }) : t.page ? h('span', { className: 'fav own' }, icon(PAGE[t.page] || 'window')) : favicon(t.icon, t.host || t.title, t.priv ? '' : t.host, t.priv)); ic.style.display = 'grid'; }
+    if (n.textContent !== t.title) n.textContent = t.title; if (t.priv && !el.classList.contains('priv')) { el.classList.add('priv'); n.before(h('span', { className: 'pv', title: 'Private tab' }, icon('mask'))); }
     el.setAttribute('aria-label', t.title + (t.asleep ? ' (sleeping)' : ''));
     const snd = t.muted ? 'mute' : t.audible ? 'sound' : '';
     if (a.dataset.k !== snd) { a.dataset.k = snd; a.hidden = !snd; a.title = t.muted ? 'Unmute' : 'Mute'; a.replaceChildren(...(snd ? [icon(snd)] : [])); }
@@ -63,7 +63,7 @@ function draw(s) {
   if (si.dataset.k !== sk) { si.dataset.k = sk; si.replaceChildren(icon(sk)); }
   $('#star').classList.toggle('on', s.marked); $('#star').hidden = !web || s.internal; $('#key').hidden = !s.login; $('#pip').disabled = s.internal;
   const z = $('#zoomchip'); z.hidden = s.zoom === 100; z.textContent = s.zoom + '%';
-  const nm = $('#named'); nm.hidden = !web || s.internal; nm.classList.toggle('on', !!s.site); if (nm.dataset.k !== (s.site ? s.site.name : '')) { nm.dataset.k = s.site ? s.site.name : ''; nm.replaceChildren(icon('tag'), ...(s.site ? [s.site.name.slice(0, 18)] : [])); }
+  const nm = $('#named'); const fresh = s.internal && !s.url; nm.hidden = !fresh && (!web || s.internal); nm.title = fresh ? 'Give a website, program or file its own address' : 'Remember this site';  nm.classList.toggle('on', !!s.site); if (nm.dataset.k !== (s.site ? s.site.name : '')) { nm.dataset.k = s.site ? s.site.name : ''; nm.replaceChildren(icon('tag'), ...(s.site ? [s.site.name.slice(0, 18)] : [])); }
   $('#sound').classList.toggle('on', s.sound); $('#prog').hidden = !s.loading || !S.progress; $('#prog').classList.toggle('wait', !!s.waiting);
   $('#read').hidden = !S.buttons.reader || !web || s.internal; $('#split').classList.toggle('on2', !!s.panes); $('#cookie').hidden = !S.buttons.cookie || !web || s.internal; $('#star').hidden ||= !S.buttons.star; $('#named').hidden ||= !S.buttons.named; drawPanes(s.panes);
   const ai = $('#ai'), ak = JSON.stringify([s.ai, s.ai && s.ai.tab === s.active]); if (ai.dataset.k !== ak) { ai.dataset.k = ak; ai.hidden = !s.ai; if (s.ai) { const y = s.ai.state, b = (l, v, m) => h('button', { className: 'btn' + (m ? ' main' : ''), onclick: () => call('aiDrive', v) }, l); ai.className = y; ai.replaceChildren(icon('ai'), h('span', {}, y === 'you' ? 'You’re in control. The AI is waiting.' : y === 'paused' ? 'The AI is paused.' : 'AI: ' + (s.ai.what || 'Thinking')), ...[s.ai.tab && s.ai.tab !== s.active && s.tabs.some((t) => t.id === s.ai.tab) && h('button', { className: 'btn', onclick: () => call('aiWatch') }, 'Watch'), y === 'running' && b('Pause', 'paused'), y === 'running' && b('Take over', 'you', true), y !== 'running' && b('Give it back', 'running', true), b('Stop AI', 'stop')].filter(Boolean)); } }
@@ -84,7 +84,7 @@ url.onblur = () => { setTimeout(() => { if (document.activeElement !== url) { ty
 function complete(e) {
   if (!e || !/^insert/.test(e.inputType || '') || url.selectionStart !== url.value.length) return;
   const q = url.value.toLowerCase(); if (!q || /\s/.test(q)) return;
-  for (const x of S.sites) if (x.complete) for (const name of [x.alias, new URL(x.url).host.replace(/^www\./, '')]) if (name && name.startsWith(q) && name !== q) { const n = url.value.length; url.value += name.slice(n); url.setSelectionRange(n, url.value.length); return; }
+  for (const x of S.sites) if (x.complete) for (const name of x.app ? [x.alias] : [x.alias, new URL(x.url).host.replace(/^www\./, '')]) if (name && name.startsWith(q) && name !== q) { const n = url.value.length; url.value += name.slice(n); url.setSelectionRange(n, url.value.length); return; }
 }
 url.oninput = async (e) => {
   typing = true; complete(e);
@@ -108,10 +108,10 @@ $('#back').onclick = () => call('back'); $('#fwd').onclick = () => call('forward
 $('#star').onclick = () => call('bookmark'); $('#pip').onclick = () => call('pip'); $('#key').onclick = () => call('fill'); $('#site').onclick = () => (st.url ? call('siteMenu') : pop('engine'));
 $('#dl').onclick = () => call('open', 'library/#downloads');
 // Small panels: which button they hang from, and how wide they are.
-const POPS = { palette: ['#omni', 640], upload: ['#omni', 600], cookies: ['#cookie', 440], tools: ['#tools', 372], split: ['#split', 300], ring: ['#clock', 360], say: ['#menu', 340], panel: ['#menu', 320], exts: ['#puzzle', 360], mixer: ['#sound', 340], time: ['#clock', 370], site: ['#named', 350], zoom: ['#zoomchip', 268], engine: ['#site', 260] };
+const POPS = { palette: ['#omni', 640], upload: ['#omni', 600], share: ['#omni', 720], cookies: ['#cookie', 440], tools: ['#tools', 372], split: ['#split', 300], ring: ['#clock', 360], say: ['#menu', 340], panel: ['#menu', 320], exts: ['#puzzle', 360], mixer: ['#sound', 340], time: ['#clock', 370], site: ['#named', 350], zoom: ['#zoomchip', 268], engine: ['#site', 260] };
 function pop(kind, data) {
   const [sel, w] = POPS[kind], b = $(sel).hidden ? (kind === 'tools' || kind === 'time' || kind === 'mixer' || kind === 'ring' || kind === 'say' ? $('#menu') : $('#omni')) : $(sel), r = b.getBoundingClientRect(), width = Math.min(w, innerWidth - 16);
-  call('overlay', kind, { x: kind === 'palette' || kind === 'upload' ? Math.round((innerWidth - width) / 2) : Math.max(8, Math.min(kind === 'engine' ? r.left : r.right - width, innerWidth - width - 8)), y: r.bottom + 5, width }, { isPrivate, ...data });
+  call('overlay', kind, { x: kind === 'palette' || kind === 'upload' || kind === 'share' ? Math.round((innerWidth - width) / 2) : Math.max(8, Math.min(kind === 'engine' ? r.left : r.right - width, innerWidth - width - 8)), y: r.bottom + 5, width }, { isPrivate, ...data });
 }
 for (const [kind, id] of [['panel', '#menu'], ['exts', '#puzzle'], ['mixer', '#sound'], ['time', '#clock'], ['site', '#named'], ['cookies', '#cookie'], ['zoom', '#zoomchip'], ['tools', '#tools'], ['palette', '#palette']]) $(id).onclick = () => pop(kind, kind === 'zoom' ? { percent: st.zoom } : null);
 browser553.on('pop', ({ kind, data }) => pop(kind, data));
@@ -141,13 +141,21 @@ function drawPanes(p) {
 let hold = false;
 // Drag a tab down into the page to choose where it goes.
 document.addEventListener('dragover', (e) => {
-  if (!e.dataTransfer.types.includes('browser553/tab')) { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); return; }
+  if (!e.dataTransfer.types.includes('browser553/tab')) return;
   if (!zones && st.tabs.length > 1 && dragging && dragging !== st.active && !e.target.closest('#tabs')) { zones = true; call('tabDrag', true); $('#zones').hidden = false; } if (zones) e.preventDefault();
 });
 function endDrag() { dragging = 0; if (!zones) return; zones = false; $('#zones').hidden = true; call('tabDrag', false); }
 for (const [where, label] of [['left', 'Left'], ['right', 'Right'], ['top', 'Top'], ['bottom', 'Bottom']]) { const z = h('div', { className: 'zone ' + where }, label); z.ondragenter = z.ondragover = (e) => { e.preventDefault(); z.classList.add('hot'); }; z.ondragleave = () => z.classList.remove('hot'); z.ondrop = async (e) => { e.preventDefault(); z.classList.remove('hot'); const id = +e.dataTransfer.getData('browser553/tab'); endDrag(); await call('split', id, where); }; $('#zones').append(z); }
-// Files dropped on the toolbar open in tabs.
-document.addEventListener('drop', (e) => { const l = [...e.dataTransfer.files].map((f) => browser553.pathOf(f)).filter(Boolean); if (l.length) { e.preventDefault(); call('filesDropped', l); } });
+// Files and links dropped anywhere on the toolbar open in tabs, also on the empty strip next to them.
+const root = document.documentElement; let armed = false, dropT;
+document.addEventListener('pointermove', (e) => { if (armed || e.buttons) return; const side = document.body.classList.contains('side'), r = $(side ? '#bar' : '#tabs').getBoundingClientRect(); armed = true; root.classList.add('arm'); const z = +getComputedStyle(root).zoom || 1; call('stripLeft', { x: r.x * z, y: 0, w: innerWidth * z, h: (side ? r.bottom : $('#bar').getBoundingClientRect().bottom) * z }).finally(() => { armed = false; root.classList.remove('arm'); }); });
+const outside = (e) => { const t = e.dataTransfer.types; return !t.includes('browser553/tab') && (t.includes('Files') || (t.includes('text/uri-list') && !e.target.closest('input'))); };
+document.addEventListener('dragover', (e) => { if (!outside(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = t_effect(e); root.classList.add('filedrop'); clearTimeout(dropT); dropT = setTimeout(() => root.classList.remove('filedrop'), 250); });
+const t_effect = (e) => (/copy|all|uninit/i.test(e.dataTransfer.effectAllowed) ? 'copy' : /link/i.test(e.dataTransfer.effectAllowed) ? 'link' : 'move');
+document.addEventListener('drop', async (e) => {
+  if (!outside(e)) return; e.preventDefault(); root.classList.remove('filedrop'); const files = [...e.dataTransfer.files], links = e.dataTransfer.getData('text/uri-list').split(/\r?\n/).filter((u) => /^https?:/i.test(u)), l = files.map((f) => browser553.pathOf(f)).filter(Boolean);
+  if (l.length) return call('filesDropped', l); if (files.length && !links.length) { for (const f of files) try { await call('bytesDropped', f.name, new Uint8Array(await f.arrayBuffer())); } catch {} return; } if (links.length) call('linksDropped', links);
+});
 
 // ----- bookmarks bar -----
 let marks = [];

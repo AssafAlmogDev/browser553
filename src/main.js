@@ -1,7 +1,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const { Notification, app, protocol, session, net, ipcMain, dialog, shell, clipboard, nativeTheme, BrowserWindow, Menu, desktopCapturer, webContents } = require('electron');
+const { Notification, app, protocol, session, net, ipcMain, dialog, shell, clipboard, nativeTheme, BrowserWindow, Menu, desktopCapturer, systemPreferences, webContents } = require('electron');
 const { ElectronChromeExtensions } = require('electron-chrome-extensions');
 const { installChromeWebStore, uninstallExtension } = require('electron-chrome-web-store');
 const { JsonFile, History, Vault, DEFAULTS, SEARCH, file } = require('./store');
@@ -14,7 +14,7 @@ const { Tor, proxyFor } = require('./tor');
 const { Torrents } = require('./torrents');
 const { Downloads } = require('./downloads');
 const { Planner, EMPTY } = require('./planner');
-const { Icons } = require('./icons'), { Files, kindOf, untar } = require('./files'), { Docs } = require('./docs'), { Prices } = require('./prices'), { Mcp } = require('./mcp');
+const { Icons } = require('./icons'), { Files, kindOf, untar } = require('./files'), { Docs } = require('./docs'), { Prices, COUNTRIES, LANGS } = require('./prices'), { Mcp } = require('./mcp');
 const protect = require('./protect'), more = require('./more'), system = require('./system');
 const Themes = require('../ui/themes');
 
@@ -74,13 +74,15 @@ const serveUI = (ses, isPrivate) => async (req) => {
   const u = new URL(req.url);
   if (u.hostname === 'icon') return ctx.icons.serve(req, u, ses(), isPrivate);
   if (u.hostname === 'file') return serveFile(req, u);
+  // Drawings the AI made: scripts run, but closed off from the internet and from everything else.
+  if (u.hostname === 'sketch') { const s = /^browser553:\/\/ai\//.test(req.referrer || 'browser553://ai/') && ctx.agent?.sketch(u.pathname.slice(1)); return s ? new Response(s, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'" } }) : new Response('', { status: 404 }); }
   if (/^https?:/.test(req.headers.get('origin') || '') || /^https?:/.test(req.referrer || '')) return new Response('', { status: 404 });
   const name = path.extname(u.pathname) ? u.pathname.slice(1) : u.hostname + '.html';
   if (!/^[\w-]+\.(html|js|css|svg|png)$/.test(name)) return new Response('Not found', { status: 404 });
   try {
     return new Response(await fs.promises.readFile(path.join(UI, name)), { headers: {
       'Content-Type': MIME[path.extname(name)], 'Cache-Control': 'no-cache',
-      'Content-Security-Policy': `default-src 'self'; img-src * data: blob: crx:; style-src 'self' 'unsafe-inline'; media-src 'self' browser553: blob: http://127.0.0.1:* http: https:; connect-src 'self' browser553: ${['view', 'work', 'paint', 'tool', 'note'].includes(u.hostname) ? '* data: blob:' : u.hostname === 'torrent' ? 'http://127.0.0.1:*' : ''}; worker-src 'self' blob:; frame-src ${u.hostname === 'view' ? 'blob: browser553://file' : "'none'"}; object-src 'none'; base-uri 'none'`,
+      'Content-Security-Policy': `default-src 'self'; img-src * data: blob: crx:; style-src 'self' 'unsafe-inline'; media-src 'self' browser553: blob: http://127.0.0.1:* http: https:; connect-src 'self' browser553: ${['view', 'work', 'paint', 'tool', 'note'].includes(u.hostname) ? '* data: blob:' : u.hostname === 'torrent' ? 'http://127.0.0.1:*' : ''}; worker-src 'self' blob:; frame-src ${u.hostname === 'view' ? 'blob: browser553://file' : u.hostname === 'ai' ? 'browser553://sketch' : "'none'"}; object-src 'none'; base-uri 'none'`,
     } });
   } catch { return new Response('Not found', { status: 404 }); }
 };
@@ -102,7 +104,7 @@ const folder = (x) => { const u = new URL(x.url); return u.origin + (u.pathname.
 const tidy = (url, q) => { const u = new URL(url); return u.origin + u.pathname.replace(/\/$/, '') + (q ? u.search : ''); };
 ctx.siteFor = (url) => {
   try {
-    const o = new URL(url).origin, near = settings().sites.filter((x) => new URL(x.url).origin === o), rank = { page: 0, path: 1, site: 2 };
+    const o = new URL(url).origin, near = settings().sites.filter((x) => !x.app && new URL(x.url).origin === o), rank = { page: 0, path: 1, site: 2 };
     return near.filter((x) => (x.scope === 'page' ? tidy(x.url, x.query !== false) === tidy(url, x.query !== false) : x.scope === 'path' ? (url + '/').startsWith(folder(x)) : true)).sort((a, b) => rank[a.scope || 'site'] - rank[b.scope || 'site'] || b.url.length - a.url.length)[0] || null;
   } catch { return null; }
 };
@@ -111,7 +113,7 @@ function fromAlias(s) {
   if (/^org\./i.test(m[1]) && siteByAlias(m[1].slice(4).split('/')[0])) return 'https://' + m[1].slice(4) + (m[2] || (m[1].includes('/') ? '' : '/'));
   // The longest name wins, so "cool/mail" beats "cool".
   const parts = m[1].replace(/\/$/, '').split('/'); for (let n = parts.length; n > 0; n--) {
-    const x = siteByAlias(parts.slice(0, n).join('/')); if (!x) continue; const rest = parts.slice(n).join('/') + (m[1].endsWith('/') && parts.length > n ? '/' : ''), q = m[2] || '';
+    const x = siteByAlias(parts.slice(0, n).join('/')); if (!x) continue; if (x.app) { if (n === parts.length && !m[2]) return x.url; continue; } const rest = parts.slice(n).join('/') + (m[1].endsWith('/') && parts.length > n ? '/' : ''), q = m[2] || '';
     if (!rest && !q) return x.url; if (x.scope === 'page') return rest ? null : x.url.split(/[?#]/)[0] + q; return x.scope === 'path' ? folder(x) + rest + q : new URL(x.url).origin + '/' + rest + q;
   } return null;
 }
@@ -134,9 +136,12 @@ function toUrl(text) {
   return ctx.searchUrl(s);
 }
 ctx.wanted = new Map();
+// "Keep history" off means nothing new is written. What was there stays until you delete it.
+ctx.trimHistory = () => { if (settings().historyDays > 0) ctx.history.olderThan(settings().historyDays); };
 ctx.setupQuiet = (ses) => { ses.setPermissionRequestHandler((_wc, _p, cb) => cb(false)); ses.setPermissionCheckHandler(() => false); ses.on('will-download', (_e, item) => item.cancel()); ses.setProxy(proxyFor(settings().ip, ctx.tor.port, settings().proxy)); };
 ctx.normalWindow = () => focusedNormal();
 const winOf = (wc) => {
+  if (ctx.aiWin && ctx.aiWin.webContents === wc) return focusedNormal();
   for (const w of ctx.windows) if (w.win.webContents === wc || (w.overlay && w.overlay.webContents === wc) || w.tabs.some((t) => t.wc === wc)) return w;
   return null;
 };
@@ -159,18 +164,20 @@ ctx.torSession = () => {
 };
 ctx.windowClosed = (w) => {
   if (w.tor && ctx.torSes && ![...ctx.windows].some((x) => x.tor)) { ctx.torSes.clearStorageData(); ctx.torSes.clearCache(); }
-  // Closing the last private window forgets everything it did.
-  if (w.isPrivate && !w.tor && ctx.privSes && ![...ctx.windows].some((x) => x.isPrivate && !x.tor)) { ctx.privSes.clearStorageData(); ctx.privSes.clearCache(); }
+  // Closing the last private window or tab forgets everything it did.
+  ctx.tidyPrivate();
 };
+ctx.tidyPrivate = () => { if (ctx.privSes && ![...ctx.windows].some((x) => (x.isPrivate && !x.tor) || x.tabs.some((t) => t.priv))) { ctx.privSes.clearStorageData(); ctx.privSes.clearCache(); } };
 ctx.saveSession = (now) => {
   if (ctx.quitting) return;
   clearTimeout(ctx.sessionTimer);
   const save = () => {
     const wins = [...ctx.windows].filter((w) => !w.isPrivate && !w.closing && w.tabs.length);
     if (!wins.length) return;
+    const kept = (w) => { const l = w.tabs.filter((t) => !t.priv); return l.length ? l : [{ url: HOME, title: '', icon: null, pinned: false }]; }; // private tabs are never written down
     ctx.sessionFile.data = { windows: wins.map((w) => ({
-      bounds: w.win.getNormalBounds(), active: w.tabs.indexOf(w.active),
-      tabs: w.tabs.map((t) => ({ url: /^browser553:\/\/(error|away)/.test(t.url) ? t.shownUrl : t.url, title: t.title, icon: t.icon && t.icon.length < 4000 ? t.icon : null, pinned: t.pinned })),
+      bounds: w.win.getNormalBounds(), active: Math.max(0, kept(w).indexOf(w.active)),
+      tabs: kept(w).map((t) => ({ url: /^browser553:\/\/(error|away)/.test(t.url) ? t.shownUrl : t.url, title: t.title, icon: t.icon && t.icon.length < 4000 ? t.icon : null, pinned: t.pinned })),
     })) };
     ctx.sessionFile.flush();
   };
@@ -187,7 +194,7 @@ const ACTIONS = {
   find: ['Find on page', 'ctrl+f', (w) => { w.win.webContents.focus(); w.send('find'); }], reload: ['Reload', 'ctrl+r', (w) => w.active.wc.reload()], hardReload: ['Reload everything', 'ctrl+shift+r', (w) => w.active.wc.reloadIgnoringCache()],
   back: ['Back', 'alt+arrowleft', (w) => nav(w).goBack()], forward: ['Forward', 'alt+arrowright', (w) => nav(w).goForward()], home: ['Home', 'alt+home', (w) => CMD.home(w)],
   bookmark: ['Bookmark this page', 'ctrl+d', (w) => toggleBookmark(w)], history: ['History', 'ctrl+h', (w) => w.open('library/#history')], downloads: ['Downloads', 'ctrl+j', (w) => w.open('library/#downloads')], settings: ['Settings', 'ctrl+,', (w) => w.open('settings/')], print: ['Print', 'ctrl+p', (w) => w.active.wc.print()], savePage: ['Save page as PDF', 'ctrl+s', (w) => ctx.savePage(w.active, 'pdf')], openFile: ['Open a file', 'ctrl+o', (w) => CMD.fileOpen(w)],
-  split: ['Split screen on or off', 'ctrl+\\', (w) => CMD.split(w)], reader: ['Clean reading', 'ctrl+shift+a', (w) => CMD.reader(w)], pip: ['Pop out video', 'alt+p', (w) => popOut(w)], night: ['Night mode', 'ctrl+shift+l', () => saveSettings({ night: { ...settings().night, on: !settings().night.on } })],
+  split: ['Split screen on or off', 'ctrl+\\', (w) => CMD.split(w)], reader: ['Clean reading', 'ctrl+shift+a', (w) => CMD.reader(w)], pip: ['Pop out video', 'alt+p', (w) => popOut(w)], ai: ['AI', 'ctrl+shift+y', (w) => w.open('ai/')], aiTop: ['AI on top of everything', 'alt+a', () => ctx.agent.float()], night: ['Night mode', 'ctrl+shift+l', () => saveSettings({ night: { ...settings().night, on: !settings().night.on } })],
   mixer: ['Sound mixer', 'ctrl+shift+m', (w) => w.pop('mixer')], exts: ['Extensions', 'ctrl+shift+e', (w) => w.pop('exts')], time: ['Clock and calendar', 'ctrl+shift+k', (w) => w.pop('time')], mute: ['Mute this tab', 'ctrl+m', (w) => w.active.wc.setAudioMuted(!w.active.wc.isAudioMuted())], shot: ['Picture of the page', 'ctrl+shift+s', (w) => ctx.savePage(w.active, 'png', true)],
   zoomIn: ['Zoom in', 'ctrl+=', (w) => zoom(w, 1)], zoomOut: ['Zoom out', 'ctrl+-', (w) => zoom(w, -1)], zoomReset: ['Normal zoom', 'ctrl+0', (w) => zoom(w, 0)], fullscreen: ['Full screen', 'f11', (w) => w.win.setFullScreen(!w.win.isFullScreen())], devtools: ['Developer tools', 'f12', (w) => w.active.wc.toggleDevTools()], hide: ['Hide something on this page', '', (w) => isWeb(w.active.url) && w.active.pick()],
 };
@@ -244,7 +251,8 @@ function bookmarksChanged() { ctx.bookmarks.save(); broadcast('bookmarks', ctx.b
 ctx.broadcast = broadcast; ctx.openPlanner = () => { const w = focusedNormal(); if (w) { w.win.show(); w.open('time/'); } };
 // `only`: just the pages on that host ("ui" is the window itself).
 function broadcast(name, data, only) {
-  if (only && only !== 'ui') { for (const w of ctx.windows) for (const t of w.tabs) if (t.wc && t.wc.getURL().startsWith(`browser553://${only}/`)) t.wc.send('browser553:' + name, data); return; }
+  if (only && only !== 'ui') { if (only === 'ai' && ctx.aiWin) ctx.aiWin.webContents.send('browser553:' + name, data); for (const w of ctx.windows) for (const t of w.tabs) if (t.wc && t.wc.getURL().startsWith(`browser553://${only}/`)) t.wc.send('browser553:' + name, data); return; }
+  if (ctx.aiWin) ctx.aiWin.webContents.send('browser553:' + name, data);
   for (const w of ctx.windows) {
     w.send(name, data);
     if (w.overlay) w.overlay.webContents.send('browser553:' + name, data);
@@ -258,15 +266,15 @@ const CHECK = {
   darkSites: (v) => ['theme', 'light', 'dark'].includes(v), search: (v) => Object.hasOwn(SEARCH, v) || settings().engines.some((e) => e.id === v), engines: (v) => Array.isArray(v) && v.every((e) => e.id && e.name && /^https?:\/\/\S+/.test(e.url)),
   sites: (v) => Array.isArray(v) && v.every((x) => { try { return /^(https?|browser553):/.test(x.url) && !!new URL(x.url) && /^[\w./-]*$/.test(x.alias); } catch { return false; } }),
   sleepMinutes: (v) => [0, 1, 5, 15, 30, 60].includes(v), adblock: (v) => ['off', 'standard', 'strong'].includes(v), dns: (v) => Object.hasOwn(DNS, v), ip: (v) => ['direct', 'tor', 'proxy'].includes(v), proxy: (v) => v === '' || /^(socks5|socks4|https?):\/\/[\w.-]+:\d+$/i.test(v),
-  adLists: (v) => Array.isArray(v) && v.every((u) => /^https:\/\//.test(u)), historyDays: (v) => [-1, 0, 1, 7, 30, 90, 365].includes(v), parts: (v) => v >= 1 && v <= 16, torrentUpload: (v) => v >= 1 && v <= 100000,
+  httpTrusted: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string'), streamLogins: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string'), adLists: (v) => Array.isArray(v) && v.every((u) => /^https:\/\//.test(u)), historyDays: (v) => [-1, 0, 1, 7, 30, 90, 365].includes(v), parts: (v) => v >= 1 && v <= 16, torrentUpload: (v) => v >= 1 && v <= 100000,
   night: (v) => v && typeof v === 'object', adblockOff: Array.isArray, shortcuts: (v) => v === null || Array.isArray(v),
   buttons: (v) => v && Object.values(v).every((x) => typeof x === 'boolean'), uiSize: (v) => v >= 80 && v <= 150, tabWidth: (v) => v >= 60 && v <= 400, sideWidth: (v) => v >= 140 && v <= 420, tabClose: (v) => ['hover', 'always', 'never'].includes(v), tabPlace: (v) => ['end', 'next'].includes(v), tabDouble: (v) => ['new', 'max', 'reopen', 'none'].includes(v), lastTab: (v) => ['close', 'newtab'].includes(v),
   uiCss: (v) => typeof v === 'string' && v.length < 50000, siteCss: (v) => Array.isArray(v) && v.every((x) => typeof x.host === 'string' && typeof x.css === 'string'), startup: (v) => ['restore', 'newtab', 'pages'].includes(v), startPages: (v) => Array.isArray(v) && v.every(isWeb), homePage: (v) => v === '' || isWeb(v), newTabPage: (v) => v === '' || isWeb(v),
   greetings: (v) => ['mix', 'mine', 'plain'].includes(v), myGreetings: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string' && x.length < 200), ntClock: (v) => ['off', 'digital', 'big'].includes(v), ntTiles: (v) => v >= 0 && v <= 24, ntColumns: (v) => v >= 2 && v <= 8, ntBack: (v) => v === '' || (/^data:image\//.test(v) && v.length < 8e6), ntDim: (v) => v >= 0 && v <= 90, ntNoteText: (v) => typeof v === 'string' && v.length < 5000,
   defaultZoom: (v) => v >= 50 && v <= 200, minFont: (v) => v >= 0 && v <= 24, menuHide: Array.isArray, protectedIn: (v) => ['auto', 'off', 'edge', 'chrome', 'brave'].includes(v), protectedMore: Array.isArray, protectedNever: Array.isArray, permDefaults: (v) => v && typeof v === 'object', keys: (v) => v && Object.entries(v).every(([k, x]) => k in ACTIONS && /^([a-z]+\+)*\S+$|^$/.test(x)), devExts: () => false,
   splitMode: (v) => ['row', 'col', 'grid', 'main'].includes(v), splitGap: (v) => v >= 2 && v <= 30, downloadDir: () => false, downloadDirs: () => false, downloadLimit: (v) => v >= 0 && v <= 1e6, calReminders: (v) => Array.isArray(v) && v.length < 11 && v.every((x) => x >= 0 && x <= 525600), calWeekStart: (v) => ['auto', '0', '1', '6'].includes(v), calAllDay: (v) => /^\d\d:\d\d$/.test(v), cal24: (v) => ['auto', '12', '24'].includes(v),
-  ringSound: (v) => ['none', 'chime', 'bell', 'digital', 'soft', 'urgent'].includes(v), ringVolume: (v) => v >= 0 && v <= 100, snooze: (v) => v >= 1 && v <= 1440, reader: (v) => v && typeof v === 'object', priceRegion: (v) => ['auto', 'IL', 'US', 'GB', 'DE', 'other'].includes(v), priceMoney: (v) => v === 'auto' || /^[A-Z]{3}$/.test(v), privateWas: () => false, historyWas: (v) => [-1, 1, 7, 30, 90, 365].includes(v), uploadPanel: (v) => typeof v === 'boolean', asksWhere: () => false, ownCtrlK: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string'), priceOff: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string'), priceFrom: (v) => ['all', 'il'].includes(v), couponVotes: () => false, priceHours: (v) => v >= 1 && v <= 168, priceShops: (v) => Array.isArray(v) && v.every((x) => x.name && /^https:\/\/\S+%s/.test(x.url)),
-  toolOrder: Array.isArray, toolHide: Array.isArray, mcp: (v) => ['off', 'read', 'control'].includes(v), mcpPort: (v) => v >= 1024 && v <= 65535, mcpToken: () => false, mcpShow: (v) => ['front', 'split', 'back'].includes(v), mcpAsk: (v) => ['risky', 'always', 'never'].includes(v), mcpPace: (v) => v >= 0 && v <= 5000, mcpNever: Array.isArray, backupEvery: (v) => [0, 1, 7, 30].includes(v), backupDir: () => false, backupPass: () => false, backupLast: () => false,
+  ringSound: (v) => ['none', 'chime', 'bell', 'digital', 'soft', 'urgent'].includes(v), ringVolume: (v) => v >= 0 && v <= 100, snooze: (v) => v >= 1 && v <= 1440, reader: (v) => v && typeof v === 'object', priceRegion: (v) => v === 'auto' || v === 'other' || COUNTRIES.includes(v), priceLang: (v) => v === '' || LANGS.includes(v), priceMoney: (v) => v === 'auto' || /^[A-Z]{3}$/.test(v), privateWas: () => false, historyWas: (v) => [-1, 1, 7, 30, 90, 365].includes(v), uploadPanel: (v) => typeof v === 'boolean', asksWhere: () => false, ownCtrlK: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string'), priceOff: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string'), priceFrom: (v) => v === 'all' || COUNTRIES.includes(v), couponVotes: () => false, priceHours: (v) => v >= 1 && v <= 168, priceShops: (v) => Array.isArray(v) && v.every((x) => x.name && /^https:\/\/\S+%s/.test(x.url)),
+  toolOrder: Array.isArray, toolHide: Array.isArray, mcp: (v) => ['off', 'read', 'control'].includes(v), mcpPort: (v) => v >= 1024 && v <= 65535, mcpToken: () => false, aiModel: (v) => v === null || (v && typeof v.source === 'string' && typeof v.model === 'string'), aiFiles: Array.isArray, aiServers: (v) => Array.isArray(v) && v.every(require('./llm').nearby), aiModelDir: () => false, aiDir: () => false, aiPrompt: (v) => typeof v === 'string' && v.length < 20000, aiRules: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string' && x.length < 500) && v.length < 60, aiCan: (v) => Array.isArray(v) && v.every((x) => ['web', 'tools', 'files', 'visual', 'commands', 'agents'].includes(x)), aiContext: (v) => v >= 2048 && v <= 262144, aiTemp: (v) => v >= 0 && v <= 2, aiSteps: (v) => v >= 3 && v <= 200, aiBounds: () => false, mcpShow: (v) => ['front', 'split', 'back'].includes(v), mcpAsk: (v) => ['risky', 'always', 'never'].includes(v), mcpPace: (v) => v >= 0 && v <= 5000, mcpNever: Array.isArray, backupEvery: (v) => [0, 1, 7, 30].includes(v), backupDir: () => false, backupPass: () => false, backupLast: () => false,
 };
 const DEEP = new Set(['night', 'buttons', 'reader']); // changed one part at a time
 function saveSettings(patch) {
@@ -280,7 +288,7 @@ function saveSettings(patch) {
   if (before.adblock !== settings().adblock || before.adLists !== settings().adLists) shieldKit.load(before.adLists !== settings().adLists);
   if (['ip', 'proxy'].some((k) => before[k] !== settings()[k])) ctx.applyNetwork();
   if (before.dns !== settings().dns) applyDns();
-  if (before.historyDays !== settings().historyDays) ctx.history.olderThan(settings().historyDays);
+  if (before.historyDays !== settings().historyDays) ctx.trimHistory();
   if (before.torrentUpload !== settings().torrentUpload) ctx.torrents.send({ cmd: 'limit', upload: ctx.torrents.limit() });
   if (before.pipButton !== settings().pipButton) setPipButton();
   if (before.keys !== settings().keys) readKeys();
@@ -347,7 +355,7 @@ function setupSession(s, isPrivate) {
   const known = (origin, p) => { const v = memory[origin + ' ' + p] ?? (p === 'camera' || p === 'microphone' ? memory[origin + ' media'] : undefined); return v ?? (settings().permDefaults[p] === 'block' ? false : undefined); };
   s.setPermissionCheckHandler((wc, perm, origin, d) => {
     if (/^chrome-extension:/.test(origin) || FREE.has(perm)) return true;
-    if (isInternal(origin)) return ['media', 'clipboard-read', 'fileSystem'].includes(perm);
+    if (isInternal(origin)) return ['media', 'clipboard-read', 'fileSystem', 'display-capture'].includes(perm);
     if (perm === 'media') return (d.mediaType === 'video' ? ['camera'] : d.mediaType === 'audio' ? ['microphone'] : ['camera', 'microphone']).every((p) => known(originOf(origin), p) === true);
     if (!(perm in ASK)) return perm === 'background-sync' || perm === 'accessibility-events';
     return known(originOf(origin), perm) === true;
@@ -355,7 +363,7 @@ function setupSession(s, isPrivate) {
   s.setPermissionRequestHandler(async (wc, perm, cb, d) => {
     const origin = originOf(d.requestingUrl || (wc && wc.getURL()));
     if (/^chrome-extension:/.test(d.requestingUrl || '') || FREE.has(perm)) return cb(true);
-    if (wc && isInternal(wc.getURL())) { if (perm === 'media') ctx.usingMedia.add(wc.id); return cb(['media', 'clipboard-read', 'fileSystem'].includes(perm)); }
+    if (wc && isInternal(wc.getURL())) { if (perm === 'media') ctx.usingMedia.add(wc.id); return cb(['media', 'clipboard-read', 'fileSystem', 'display-capture'].includes(perm)); }
     if (perm === 'openExternal' && /^magnet:/i.test(d.externalURL || '')) { cb(false); const t = wc && ctx.tabs.get(wc.id); if (t) t.win.addTab({ url: toUrl(d.externalURL), after: t }); return; }
     if (!(perm in ASK) || !wc) return cb(false);
     const key = origin + ' ' + perm, remember = perm !== 'openExternal';
@@ -373,12 +381,11 @@ function setupSession(s, isPrivate) {
   });
   s.setDisplayMediaRequestHandler(async (req, cb) => {
     const wc = req.frame && webContents.fromFrame(req.frame), w = (wc && winOf(wc)) || focused();
-    const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 } });
-    let done = false;
-    const pick = (v) => { if (!done) { done = true; try { cb(v); } catch {} if (v.video && wc) ctx.usingMedia.add(wc.id); } };
-    Menu.buildFromTemplate([{ label: 'Choose what to share', enabled: false }, { type: 'separator' },
-      ...sources.map((x) => ({ label: x.name.slice(0, 70) || 'Window', click: () => pick({ video: x, ...(req.audioRequested && x.id.startsWith('screen') ? { audio: 'loopback' } : {}) }) }))])
-      .popup({ window: w.win, callback: () => setTimeout(() => pick({}), 100) });
+    if (!w) return cb({}); const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 200 }, fetchWindowIcons: false }).catch(() => []);
+    // A panel with pictures of every screen and window. Closing it means no.
+    w.share?.(null); w.share = (id, sound) => { w.share = null; const x = sources.find((y) => y.id === id); w.hideOverlay(); try { cb(x ? { video: x, ...(req.audioRequested && sound && x.id.startsWith('screen') ? { audio: 'loopback' } : {}) } : {}); } catch {} if (x && wc && !wc.isDestroyed()) ctx.usingMedia.add(wc.id); };
+    let host = ''; try { const u = new URL(req.securityOrigin || (wc && wc.getURL())); host = u.protocol === 'browser553:' ? '' : u.host; } catch {}
+    w.pop('share', { host, sound: !!req.audioRequested, list: sources.map((x) => ({ id: x.id, name: x.name, screen: x.id.startsWith('screen'), pic: x.thumbnail.isEmpty() ? '' : x.thumbnail.toDataURL() })) });
   });
   s.on('will-download', (_e, item, wc) => {
     const t = wc && ctx.tabs.get(wc.id), url = item.getURL(), name = item.getFilename();
@@ -398,7 +405,7 @@ function setupSession(s, isPrivate) {
 const bridge = new importer.Bridge();
 const anyTab = (id) => { for (const w of ctx.windows) for (const t of w.tabs) if (t.id === id) return t; return null; };
 function tabInfo(t) {
-  const out = { title: t.title, url: t.win.isPrivate ? '' : t.shownUrl, asleep: t.asleep, frozen: !!t.frozen, blocked: t.blocked || 0 };
+  const out = { title: t.title, url: t.hush ? '' : t.shownUrl, asleep: t.asleep, frozen: !!t.frozen, blocked: t.blocked || 0 };
   if (t.wc) {
     const pids = new Set(t.wc.mainFrame.framesInSubtree.map((f) => f.osProcessId)); pids.add(t.wc.getOSProcessId());
     out.mb = Math.round(app.getAppMetrics().filter((m) => pids.has(m.pid)).reduce((n, m) => n + (m.memory.privateBytes || m.memory.workingSetSize), 0) / 1024);
@@ -452,7 +459,9 @@ const CMD = {
     if (what === 'newTab' || what === 'go') url = x ? toUrl(x) : ctx.newTabUrl(); else if (what === 'open') url = 'browser553://' + x; else if (what === 'home') url = settings().homePage || ctx.newTabUrl(); else if (what === 'reload') url = t.url; else if (h && (what === 'back' || what === 'forward')) url = h.getEntryAtIndex(h.getActiveIndex() + (what === 'back' ? -1 : 1))?.url || '';
     if (url) w.addTab({ url, active: false, after: t });
   },
-  go: (w, text) => { const u = toUrl(text); w.hideOverlay(); if (ctx.handOff(w.active, u, true)) return; w.active.wc.loadURL(u).catch(() => {}); w.active.wc.focus(); },
+  // The small switch on a new tab: makes only this tab private. It always starts off.
+  tabPrivate: (w, on) => { const t = w.active, i = w.tabs.indexOf(t); if (on == null) return { on: t.priv, window: w.isPrivate }; if (w.isPrivate || !!on === t.priv) return; w.addTab({ priv: !!on, url: isWeb(t.shownUrl) ? t.shownUrl : HOME, index: i }); w.removeTab(t); },
+  go: (w, text) => { const u = toUrl(text), mine = ctx.apps.of(u); w.hideOverlay(); if (mine) return ctx.apps.open(w, mine); if (ctx.handOff(w.active, u, true)) return; w.active.wc.loadURL(u).catch(() => {}); w.active.wc.focus(); },
   back: (w) => w.active.wc.navigationHistory.goBack(), forward: (w) => w.active.wc.navigationHistory.goForward(),
   reload: (w) => { const a = w.active; if (a.loading) a.wc.stop(); else if (/^browser553:\/\/error/.test(a.url)) a.wc.loadURL(a.shownUrl).catch(() => {}); else a.wc.reload(); },
   bookmark: (w) => toggleBookmark(w), pip: (w) => { w.hideOverlay(); return popOut(w); }, open: (w, page) => { w.hideOverlay(); w.open(String(page)); },
@@ -485,15 +494,15 @@ const CMD = {
   siteMenu: (w) => {
     const t = w.active; let u; try { u = new URL(t.shownUrl); } catch { return; }
     if (!isWeb(u.href)) return;
-    const mem = w.isPrivate ? {} : ctx.permissions.data;
-    const perm = (label, p) => ({ label, type: 'checkbox', enabled: !w.isPrivate, checked: mem[u.origin + ' ' + p] === true, click: (m) => { mem[u.origin + ' ' + p] = m.checked; ctx.permissions.save(); t.wc.reload(); } });
+    const mem = w.active.hush ? {} : ctx.permissions.data;
+    const perm = (label, p) => ({ label, type: 'checkbox', enabled: !w.active.hush, checked: mem[u.origin + ' ' + p] === true, click: (m) => { mem[u.origin + ' ' + p] = m.checked; ctx.permissions.save(); t.wc.reload(); } });
     const off = settings().adblockOff.includes(u.hostname);
     const toggle = (label, key, enabled) => { const l = settings()[key], no = l.includes(u.hostname); return { label, type: 'checkbox', enabled, checked: enabled && !no, click: () => { saveSettings({ [key]: no ? l.filter((h) => h !== u.hostname) : [...l, u.hostname] }); t.wc.reload(); } }; };
     Menu.buildFromTemplate([
       { label: u.protocol === 'https:' ? `${u.hostname} — secure connection` : `${u.hostname} — not secure`, enabled: false }, { type: 'separator' },
       { label: `Block ads and trackers here${t.blocked ? ` (${t.blocked} blocked)` : ''}`, type: 'checkbox', enabled: settings().adblock !== 'off', checked: settings().adblock !== 'off' && !off, click: () => { saveSettings({ adblockOff: off ? settings().adblockOff.filter((h) => h !== u.hostname) : [...settings().adblockOff, u.hostname] }); t.wc.reload(); } },
       toggle('Hide my fingerprint here', 'fingerprintOff', settings().fingerprint), toggle('Block other companies’ cookies here', 'cookies3pOn', settings().block3p),
-      { label: 'Forget cookies when I close the browser', type: 'checkbox', checked: settings().cookiesForget.includes(u.hostname), enabled: !w.isPrivate, click: () => { const l = settings().cookiesForget; saveSettings({ cookiesForget: l.includes(u.hostname) ? l.filter((h) => h !== u.hostname) : [...l, u.hostname] }); } },
+      { label: 'Forget cookies when I close the browser', type: 'checkbox', checked: settings().cookiesForget.includes(u.hostname), enabled: !w.active.hush, click: () => { const l = settings().cookiesForget; saveSettings({ cookiesForget: l.includes(u.hostname) ? l.filter((h) => h !== u.hostname) : [...l, u.hostname] }); } },
       { label: 'This site’s cookies', click: () => w.send('pop', { kind: 'cookies' }) },
       { label: 'Show parts I hid here', enabled: settings().hidden.some((x) => x.host === u.hostname), click: () => { CMD.unhide(w, u.hostname); t.wc.reload(); } }, { type: 'separator' },
       perm('Camera', 'camera'), perm('Microphone', 'microphone'), perm('Location', 'geolocation'), perm('Notifications', 'notifications'), { label: 'All permissions', click: () => w.open('library/#permissions') }, { type: 'separator' },
@@ -552,28 +561,33 @@ const CMD = {
   copy: (_w, text) => clipboard.writeText(String(text)),
   clearData: async (_w) => { await ctx.session.clearStorageData(); await ctx.session.clearCache(); },
   // --- recognised sites ---
-  siteHere: (w) => { const t = w.active, u = t.shownUrl; if (!isWeb(u)) return null; const x = ctx.siteFor(u); return { url: u, title: t.title, site: x || null }; },
+  siteHere: (w) => { const t = w.active, u = t.shownUrl; if (!isWeb(u)) return { fresh: true, site: ctx.apps.of(t.url) }; const x = ctx.siteFor(u); return { url: u, title: t.title, site: x || null }; },
   siteSave: async (w, x, sure) => {
-    let url; try { url = new URL(toUrl(x.url)).href; } catch { throw new Error('That address isn’t valid.'); }
-    if (!isWeb(url)) throw new Error('That address isn’t valid.');
+    const id = x.id || require('crypto').randomUUID(), app = x.app ? ctx.appFrom(x.app) : undefined; let url; try { url = app ? 'browser553://app/?id=' + id : new URL(toUrl(x.url)).href; } catch { throw new Error('That address isn’t valid.'); }
+    if (app && !String(x.alias || '').trim()) throw new Error('Write what you want to type to open it.');
+    if (!app && !isWeb(url)) throw new Error('That address isn’t valid.');
     const scope = ['site', 'path', 'page'].includes(x.scope) ? x.scope : 'site'; if (x.query === false) url = url.split('?')[0];
     const alias = String(x.alias || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/[?#].*$/, '').replace(/\/+$/, '');
     if (alias && !/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(\/[\w.-]+)*$/.test(alias)) throw new Error('Use only letters, numbers, dots, dashes and / in the name.');
     if (alias.startsWith('org.')) throw new Error('Names can’t start with “org.”, because that opens the original site.');
     const others = settings().sites.filter((o) => o.id !== x.id), clash = alias && others.find((o) => o.alias === alias), host = alias.split('/')[0];
     if (!sure && clash) return { used: `You already use ${alias} for ${clash.name}. Use it here instead?`, ok: false };
-    if (!sure && host.includes('.') && new URL(url).hostname !== host) {
+    if (!sure && host.includes('.') && (app || new URL(url).hostname !== host)) {
       const real = settings().ip === 'direct' ? await Promise.race([ctx.session.resolveHost(host).then((r) => r.endpoints.length > 0, () => false), new Promise((r) => setTimeout(r, 3000, false))]) : false;
       if (real) return { used: `${host} is already a real website. If you use it anyway, type org.${host} to reach the real one.`, ok: false };
     }
-    const site = { id: x.id || require('crypto').randomUUID(), name: String(x.name || '').trim().slice(0, 60) || new URL(url).hostname, alias, url, complete: x.complete !== false, scope, query: x.query !== false, show: x.show !== false, zoom: +x.zoom >= 25 && +x.zoom <= 500 ? +x.zoom : 0, mute: !!x.mute, night: x.night === false ? false : true };
+    const site = { id, ...(app ? { app } : {}), name: String(x.name || '').trim().slice(0, 60) || (app ? path.basename(app.path) : new URL(url).hostname), alias, url, complete: x.complete !== false, scope, query: x.query !== false, show: x.show !== false, zoom: +x.zoom >= 25 && +x.zoom <= 500 ? +x.zoom : 0, mute: !!x.mute, night: x.night === false ? false : true };
     saveSettings({ sites: [...others.map((o) => (o === clash ? { ...o, alias: '' } : o)), site] });
     for (const v of ctx.windows) { v.changed(); if (v.active && v.active.wc) ctx.applySite(v.active); }
     return { ok: true };
   },
   siteRemove: (_w, id) => { saveSettings({ sites: settings().sites.filter((x) => x.id !== id) }); for (const v of ctx.windows) v.changed(); },
+  unsaved: (w, on) => { w.active.unsaved = !!on; },
+  shareChoose: (w, id, sound) => w.share?.(id, sound),
+  mediaState: () => ({ microphone: systemPreferences.getMediaAccessStatus('microphone'), camera: systemPreferences.getMediaAccessStatus('camera') }),
+  mediaSettings: (_w, k) => shell.openExternal(k === 'camera' ? 'ms-settings:privacy-webcam' : 'ms-settings:privacy-microphone'),
   // --- sound ---
-  mixer: () => [...ctx.windows].flatMap((v) => v.tabs.filter((t) => t.wc && (t.wc.isCurrentlyAudible() || t.heard || t.wc.isAudioMuted())).map((t) => ({ id: t.id, title: t.title, icon: v.isPrivate ? null : t.icon, url: v.isPrivate ? '' : t.shownUrl, playing: t.wc.isCurrentlyAudible(), muted: t.wc.isAudioMuted(), volume: t.volume ?? 1 }))),
+  mixer: () => [...ctx.windows].flatMap((v) => v.tabs.filter((t) => t.wc && (t.wc.isCurrentlyAudible() || t.heard || t.wc.isAudioMuted())).map((t) => ({ id: t.id, title: t.title, icon: t.hush ? null : t.icon, url: t.hush ? '' : t.shownUrl, playing: t.wc.isCurrentlyAudible(), muted: t.wc.isAudioMuted(), volume: t.volume ?? 1 }))),
   volume: (_w, id, v) => { const t = anyTab(id); if (t) setVolume(t, Math.max(0, Math.min(1, +v || 0))); },
   muteAny: (_w, id, on) => { const t = anyTab(id); if (t && t.wc) { t.wc.setAudioMuted(!!on); t.win.changed(); } },
   goTab: (_w, id) => { const t = anyTab(id); if (t) { t.win.activate(t); t.win.win.focus(); } },
@@ -599,7 +613,7 @@ const CMD = {
   torrentShow: (_w, hash, i) => { const f = ctx.torrents.jobs.get(hash)?.files[i]; const p = f && path.resolve(ctx.torrents.dir, f.path); if (p && p.startsWith(path.resolve(ctx.torrents.dir)) && fs.existsSync(p)) shell.showItemInFolder(p); else shell.openPath(ctx.torrents.dir); },
   // --- tor, updates, planner, insecure pages ---
   tor: () => ctx.tor.info(), torStart: () => ctx.tor.start().then(() => ctx.tor.info(), () => ctx.tor.info()), torStop: () => ctx.tor.stop(), torWindow: (_w, url) => { if (ctx.tor.state === 'on') ctx.newWindow({ tor: true, urls: [isWeb(url) ? url : HOME] }); },
-  insecure: (w, url) => { const h = new URL(url).hostname; shieldKit.httpAllowed.add(h); w.active.wc.loadURL(url.replace(/^https:/, 'http:')).catch(() => {}); },
+  insecure: (w, url, always) => { const h = new URL(url).hostname; shieldKit.httpAllowed.add(h); if (always === true && !settings().httpTrusted.includes(h)) saveSettings({ httpTrusted: [...settings().httpTrusted, h] }); w.active.wc.loadURL(url.replace(/^https:/, 'http:')).catch(() => {}); },
   update: () => checkUpdate(true), updateRun: () => runUpdate(),
   planner: () => ctx.planner.view(), plan: (_w, what, a) => ctx.planner.do(String(what), a || {}),
   unhide: (_w, host) => saveSettings({ hidden: settings().hidden.filter((x) => x.host !== host) }),
@@ -611,7 +625,7 @@ const CMD = {
     const { dir, fox } = importer.source(id), out = {}, say = (t) => broadcast('import-progress', t);
     const step = async (key, label, fn) => { if (!want[key]) return; say(label); try { out[key] = await fn(); } catch (e) { out[key] = { error: e.message }; } };
     await step('bookmarks', 'Copying bookmarks…', async () => addBookmarks(fox ? await importer.foxBookmarks(dir) : importer.readBookmarks(dir)));
-    await step('history', 'Copying history…', async () => { const h = await importer.readHistory(dir, fox); ctx.history.merge(h); ctx.history.olderThan(settings().historyDays); return { n: h.length }; });
+    await step('history', 'Copying history…', async () => { const h = await importer.readHistory(dir, fox); ctx.history.merge(h); ctx.trimHistory(); return { n: h.length }; });
     if (fox) await step('cookies', 'Copying sign-ins…', async () => importer.setCookies(ctx.session, await importer.foxCookies(dir)));
     else {
       await step('extensions', 'Installing extensions…', () => importer.importExtensions(dir, ctx.session, path.join(app.getPath('userData'), 'Extensions'), say));
@@ -623,11 +637,11 @@ const CMD = {
     const r = await dialog.showOpenDialog(w.win, { title: 'Choose a bookmarks file', filters: [{ name: 'Bookmarks', extensions: ['html', 'htm'] }], properties: ['openFile'] });
     return r.canceled ? null : addBookmarks(importer.parseBookmarksFile(await fs.promises.readFile(r.filePaths[0], 'utf8')));
   },
-  bridgeStart: async () => { ctx.bridgeDir = await bridge.start(ctx.session, async (r) => {
+  bridgeStart: async (_w, open) => { ctx.bridgeDir = await bridge.start(ctx.session, async (r) => {
     ctx.braveTabs = r.tabs; const google = await ctx.googleIn();
     broadcast('bridge', { ok: r.ok, failed: r.failed, tabs: r.tabs.length, google }); bridge.stop();
     if (google) for (const v of ctx.windows) if (!v.isPrivate) for (const t of v.tabs) if (t.wc && /^https:\/\/([\w-]+\.)*(youtube|google)\.[a-z.]+\//.test(t.url) && !/^https:\/\/accounts\./.test(t.url)) t.wc.reload();
-  }); return ctx.bridgeDir; },
+  }, { auto: !ctx.noAuto, open: open || '' }); return ctx.bridgeDir; },
   bridgeStop: () => bridge.stop(), bridgeShow: () => { if (ctx.bridgeDir) shell.showItemInFolder(path.join(ctx.bridgeDir, 'manifest.json')); },
   braveTabs: (w) => { const l = ctx.braveTabs || []; l.forEach((t) => w.addTab({ ...t, active: false, asleep: true })); ctx.braveTabs = []; return l.length; },
   passwordsImport: async (w) => {
@@ -640,25 +654,26 @@ const CMD = {
   passwordsDeleteFile: async () => { if (ctx.csv) { await fs.promises.rm(ctx.csv, { force: true }); ctx.csv = null; } },
   restart: () => { for (const w of ctx.windows) { ctx.saveSession(true); break; } app.relaunch(); app.quit(); },
 };
+require('./bring')(ctx, CMD, { importer, broadcast });
 more(ctx, CMD, { toUrl, saveSettings, isWeb, isInternal, focusedNormal, focused, anyTab, zoom, popOut, bookmarksChanged, broadcast, importer, addBookmarks, readKeys, PARTITION, ASK, settings, HOME });
 // Pages that show things from outside (files, articles, torrents, shops) may only use what they need. If one of them is ever tricked,
 // it still can't reach passwords, cookies, backups, extensions, the AI key or a waiting upload.
 const COMMON = ['settings', 'behind', 'newTab', 'go', 'reload', 'copy'], LIMITED = {
-  view: [...COMMON, 'copyPng', 'fileApp', 'fileInfo', 'fileMake', 'fileNew', 'filePaint', 'fileSave', 'fileShow', 'fileText', 'fileUnzip', 'fileUrl', 'fileZip', 'filesDropped', 'fileAdd', 'filesOpen'],
+  view: [...COMMON, 'copyPng', 'fileApp', 'fileInfo', 'fileMake', 'fileNew', 'filePaint', 'fileSave', 'fileShow', 'fileText', 'fileUnzip', 'fileUrl', 'fileZip', 'filesDropped', 'fileAdd', 'filesOpen', 'streamAsk', 'streamUse', 'streamReset', 'unsaved'],
   reader: [...COMMON, 'article', 'docSave', 'reader', 'save'], torrent: [...COMMON, 'save', 'torrent', 'torrentAdd', 'torrentFile', 'torrentKeep', 'torrentPause', 'torrentRemove', 'torrentShow', 'torrentWatch', 'torrentsAll'],
-  work: [], away: [...COMMON, 'awayHere', 'awayOpen', 'open', 'protected', 'save'], prices: [...COMMON, 'couponVote', 'coupons', 'open', 'priceAdd', 'priceCheck', 'priceCompare', 'priceDrop', 'priceTarget', 'prices', 'save'],
+  work: [], app: ['settings', 'copy', 'appInfo', 'appStart', 'appStop', 'appInput', 'appShow'], away: [...COMMON, 'awayHere', 'awayOpen', 'open', 'protected', 'save'], prices: [...COMMON, 'couponVote', 'coupons', 'open', 'priceAdd', 'priceCheck', 'priceCompare', 'priceDrop', 'priceTarget', 'prices', 'save'],
 }, MAYSAVE = { reader: /^reader$/, torrent: /^torrent/, away: /^protected/, prices: /^price/ };
-ctx.mayCall = (url, cmd, args) => { const h = new URL(url).hostname, l = LIMITED[h]; if (!l) return true; return l.includes(cmd) && (cmd !== 'save' || (args[0] && Object.keys(args[0]).every((k) => MAYSAVE[h]?.test(k)))); };
+ctx.mayCall = (url, cmd, args) => { const h = new URL(url).hostname, l = LIMITED[h]; if (!l) return true; if (cmd === 'go' && ctx.apps.of(toUrl(args[0]))) return false; return l.includes(cmd) && (cmd !== 'save' || (args[0] && Object.keys(args[0]).every((k) => MAYSAVE[h]?.test(k)))); };
 ipcMain.handle('browser553', async (e, cmd, ...args) => {
   const f = e.senderFrame;
-  if (!f || f.parent || !isInternal(f.url) || /^browser553:\/\/(file|icon)\//.test(f.url)) throw new Error('Not allowed');
+  if (!f || f.parent || !isInternal(f.url) || /^browser553:\/\/(file|icon|sketch)\//.test(f.url)) throw new Error('Not allowed');
   const w = winOf(e.sender);
   if (!w || !Object.hasOwn(CMD, cmd)) return;
   if (!ctx.mayCall(f.url, cmd, args)) throw new Error('This page isn’t allowed to do that.');
   return CMD[cmd](w, ...args);
 });
 ipcMain.on('browser553:drm', async (e) => {
-  const t = ctx.tabs.get(e.sender.id), b = protect.chosen(settings()); if (!t || !b || t.win.isPrivate || settings().protectedIn === 'off') return; const h = new URL(t.url).hostname; if (settings().protectedNever.includes(h)) return;
+  const t = ctx.tabs.get(e.sender.id), b = protect.chosen(settings()); if (!t || !b || t.hush || settings().protectedIn === 'off') return; const h = new URL(t.url).hostname; if (settings().protectedNever.includes(h)) return;
   const r = await t.win.ask(`${h} plays protected video or music, which only works in some browsers. Open it in ${b.name}?`, ['Open in ' + b.name, 'Always for this site', 'Not here'], { tab: t, key: 'drm' });
   if (r === 'Not here') saveSettings({ protectedNever: [...settings().protectedNever, h] }); else if (r === 'Always for this site') { saveSettings({ protectedMore: [...settings().protectedMore, h] }); ctx.handOff(t, t.url, true); } else if (r) protect.open(t.url, settings());
 });
@@ -669,7 +684,7 @@ ipcMain.on('browser553:yt', async (e) => {
 });
 ipcMain.on('browser553:login-seen', async (e, d) => {
   const f = e.senderFrame, t = ctx.tabs.get(e.sender.id);
-  if (!f || f.parent || !t || t.win.isPrivate || !settings().savePasswords || typeof d.password !== 'string' || !d.password || d.password.length > 500) return;
+  if (!f || f.parent || !t || t.hush || !settings().savePasswords || typeof d.password !== 'string' || !d.password || d.password.length > 500) return;
   const origin = originOf(f.url), username = String(d.username || '').slice(0, 300);
   if (!/^https:/.test(origin) && !/^http:\/\/(localhost|127\.0\.0\.1)(:|$)/.test(origin)) return;
   const known = ctx.vault.forOrigin(origin).find((p) => p.username === username);
@@ -689,7 +704,8 @@ function migrate() {
   ctx.sessionFile.data = fix(ctx.sessionFile.data); ctx.settings.save();
 }
 async function start() {
-  ctx.settings = new JsonFile('settings.json', DEFAULTS); if (!ctx.settings.data.asksWhere) { ctx.settings.data.asksWhere = true; ctx.settings.data.downloadAsk = true; ctx.settings.save(); }
+  ctx.settings = new JsonFile('settings.json', DEFAULTS); { const d = ctx.settings.data; if (d.priceFrom === 'il') d.priceFrom = 'IL'; if (d.priceHeb) d.priceLang = 'he'; delete d.priceHeb; } // older versions knew only Israel and Hebrew
+  if (!ctx.settings.data.asksWhere) { ctx.settings.data.asksWhere = true; ctx.settings.data.downloadAsk = true; ctx.settings.save(); }
   ctx.bookmarks = new JsonFile('bookmarks.json', []);
   ctx.permissions = new JsonFile('permissions.json', {});
   ctx.extSeen = new JsonFile('extensions.json', {});
@@ -699,7 +715,7 @@ async function start() {
   ctx.prices = new JsonFile('prices.json', []); ctx.permTimes = new JsonFile('permission-times.json', {});
   migrate();
   ctx.history = new History();
-  ctx.history.olderThan(settings().historyDays);
+  ctx.trimHistory();
   ctx.planner = new Planner(ctx, new JsonFile('planner.json', structuredClone(EMPTY)));
   ctx.vault = new Vault();
   ctx.docs = new Docs(ctx); ctx.icons = new Icons(ctx); ctx.downloads.open(); globalThis.B553_ALLDAY = settings().calAllDay; readKeys();
@@ -708,14 +724,15 @@ async function start() {
   ctx.session = session.fromPartition(PARTITION);
   ctx.tor = new Tor(ctx);
   shieldKit = privacy(ctx);
+ctx.plainOnly = (...a) => shieldKit.plainOnly(...a);
   applyDns();
   setupSession(ctx.session, false);
-  await ctx.tidyCookies().catch(() => {});
+  await ctx.tidyCookies().catch(() => {}); await ctx.bringSession().catch(logError);
   await ctx.applyNetwork(); // before the first page, so nothing slips out
   ElectronChromeExtensions.handleCRXProtocol(session.defaultSession);
   const s = settings(), old = ctx.sessionFile.data.windows || [];
   nativeTheme.themeSource = s.darkSites === 'theme' ? (Themes.isDark(Themes.find(s)) ? 'dark' : 'light') : s.darkSites;
-  setInterval(() => ctx.history.olderThan(settings().historyDays), 3600e3);
+  setInterval(() => ctx.trimHistory(), 3600e3);
   ctx.lastNight = JSON.stringify([s.night, nightNow(s.night)]);
 
   const tabOf = (wc) => ctx.tabs.get(wc.id);
@@ -736,9 +753,10 @@ async function start() {
   const urls = system.fromArgs(ctx, process.argv.slice(1)), quietly = process.argv.includes('--background') && !!s.background;
   if (s.startup === 'pages' && s.startPages.length) ctx.newWindow({ urls: s.startPages, show: !quietly });
   else if (s.startup === 'restore' && s.restore && old.length) old.forEach((w) => ctx.newWindow({ ...w, show: !quietly })); else ctx.newWindow({ urls: s.welcomed ? [HOME] : ['browser553://welcome/'] });
+  if (s.welcomed && !s.introSeen && !quietly && !process.env.BROWSER553_DATA) focused().addTab({ url: 'browser553://welcome/' }); // once, for people who already used an older version
   urls.forEach((url) => focused().addTab({ url }));
 
-  ctx.priceTool = new Prices(ctx); ctx.mcp = new Mcp(ctx); ctx.mcp.apply(); system.tray(ctx); ctx.autoBackup();
+  ctx.priceTool = new Prices(ctx); ctx.mcp = new Mcp(ctx); ctx.mcp.apply(); require('./agent')(ctx, CMD, { saveSettings }); system.tray(ctx); ctx.autoBackup();
   // Everything below can wait until the window is on screen.
   await loadPipExtension().catch((e) => console.error('PiP extension:', e.message));
   shieldKit.load();
@@ -767,13 +785,13 @@ app.on('second-instance', (_e, argv) => {
   w.win.focus();
 });
 app.on('before-quit', (e) => {
-  ctx.saveSession(true); ctx.quitting = true; ctx.downloads.keep(true); if (ctx.mcp) ctx.mcp.stop();
+  ctx.saveSession(true); ctx.quitting = true; ctx.apps.stopAll(); ctx.downloads.keep(true); if (ctx.mcp) ctx.mcp.stop(); ctx.agent?.quit();
   // Give torrents and "forget on exit" cookies a moment to clean up.
   if (ctx.cleaned) return;
   e.preventDefault(); ctx.cleaned = true;
   if (ctx.torrents.proc) ctx.torrents.quit();
   const tidy = (async () => {
-    await ctx.tidyCookies();
+    await ctx.tidyCookies(); await ctx.keepSession(); await ctx.session.cookies.flushStore();
     if (ctx.torrents.proc) await new Promise((r) => ctx.torrents.proc.once('exit', r));
   })().catch(logError);
   Promise.race([tidy, new Promise((r) => setTimeout(r, 2500))]).then(() => { if (ctx.tor.proc) ctx.tor.proc.kill(); app.quit(); });

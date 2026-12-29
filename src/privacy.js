@@ -23,7 +23,8 @@ const EXTRA = [BRAVE + 'brave-unbreak.txt', BRAVE + 'brave-lists/brave-firstpart
 
 module.exports = function setup(ctx) {
   const S = () => ctx.settings.data, seedBase = crypto.randomBytes(16);
-  const httpAllowed = new Set();
+  // Pages without encryption: tried securely first, and otherwise only after a warning, unless you trust the site.
+  const httpAllowed = new Set(), upgraded = new Map(), stopped = new Map(), plainOk = (h) => httpAllowed.has(h) || S().httpTrusted.includes(h);
   const topOf = (d) => { try { return (d.frame && d.frame.top && d.frame.top.url) || (d.webContents && !d.webContents.isDestroyed() && d.webContents.getURL()) || ''; } catch { return ''; } };
   const off = (key, url) => S()[key].includes(hostname(url));
   const adsOn = (url) => S().adblock !== 'off' && !!ctx.blocker && !off('adblockOff', url);
@@ -74,7 +75,11 @@ module.exports = function setup(ctx) {
         if (d.resourceType === 'mainFrame') {
           let url = S().cleanLinks && d.method === 'GET' ? clean(d.url) : d.url;
           const h = hostname(url);
-          if (S().httpsOnly && d.method === 'GET' && url.startsWith('http:') && !isLocal(h) && !h.endsWith('.onion') && !httpAllowed.has(h)) url = 'https:' + url.slice(5);
+          if (url.startsWith('http:') && !isLocal(h) && !h.endsWith('.onion') && !plainOk(h)) {
+            const again = Date.now() - (upgraded.get(url) || 0) < 10000; // the secure address sent us straight back
+            if (S().httpsOnly && d.method === 'GET' && !again) { if (upgraded.size > 500) upgraded.clear(); upgraded.set(url, Date.now()); upgraded.set(h, Date.now()); url = 'https:' + url.slice(5); }
+            else if (S().httpWarn) { stopped.set(d.webContentsId, url); return cb({ cancel: true }); }
+          }
           return cb(url === d.url ? {} : { redirectURL: url });
         }
         const top = topOf(d);
@@ -96,6 +101,8 @@ module.exports = function setup(ctx) {
           if (h.Referer) try { h.Referer = new URL(h.Referer).origin + '/'; } catch {}
         }
       }
+      // The stream player may use the sign-in you allowed, only for requests to that same site.
+      if (/^browser553:\/\/view\//.test(topOf(d)) && S().streamLogins.length) return void ctx.streamCookie(ses, d.url).then((c) => { if (c) h.Cookie = c; }, () => {}).then(() => cb({ requestHeaders: h }));
       cb({ requestHeaders: h });
     });
     ses.webRequest.onHeadersReceived(all, (d, cb) => {
@@ -146,5 +153,7 @@ module.exports = function setup(ctx) {
     const c = cosmetics(url, msg ? { getRulesFromDOM: true, classes: msg.classes, hrefs: msg.hrefs, ids: msg.ids } : { getBaseRules: true, getRulesFromHostname: true });
     if (c.active !== false && c.styles && !e.sender.isDestroyed()) e.sender.insertCSS(c.styles, { cssOrigin: 'user' }).catch(() => {});
   });
-  return { load, guard, clean, domain, hostname, isLocal, httpAllowed };
+  // Did this page fail because it only exists without encryption? Then the warning is shown instead of an error.
+  const plainOnly = (id, url, code) => { const s = stopped.get(id); if (code === -20 && s) { stopped.delete(id); return s; } if (!S().httpWarn || !url.startsWith('https:')) return null; const h = hostname(url); return Date.now() - (upgraded.get(h) || 0) < 60000 && ([-100, -101, -102, -107, -118, -310, -324].includes(code) || (code <= -200 && code > -300)) ? 'http:' + url.slice(6) : null; };
+  return { load, guard, clean, domain, hostname, isLocal, httpAllowed, plainOnly };
 };

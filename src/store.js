@@ -64,6 +64,7 @@ const DEFAULTS = {
   cookies3pOn: [],
   cookiesForget: [],      // sites whose cookies are deleted on exit
   cookiesForgetAll: false,
+  streamLogins: [],       // sites whose sign-in the stream player may use
   cookiesKeep: [],        // kept even when all others are forgotten
   cookiesBlock: [],       // sites that may not make cookies at all
   privateWas: null,
@@ -71,6 +72,8 @@ const DEFAULTS = {
   cleanLinks: true,
   gpc: true,
   httpsOnly: true,
+  httpWarn: true,         // warn before a page without encryption
+  httpTrusted: [],        // sites where you turned that warning off
   dns: 'cloudflare',
   ip: 'direct',           // direct | tor | proxy
   proxy: '',
@@ -86,6 +89,8 @@ const DEFAULTS = {
   savePasswords: true,
   shortcuts: null,
   welcomed: false,
+  introSeen: false,
+  ntHelp: true,           // the introduction and bring-your-data buttons on a new tab
   // --- window and toolbar ---
   buttons: { pip: true, sound: true, clock: true, split: true, reader: true, tools: true, stats: false, palette: false, home: false, mask: false, puzzle: true, dl: true, named: true, star: true, cookie: true },
   uiSize: 100,            // percent
@@ -165,8 +170,8 @@ const DEFAULTS = {
   priceHours: 6,
   priceShops: [],
   priceOff: [],           // shops left out, by name
-  priceFrom: 'all',       // all | il
-  priceHeb: false,        // only offers written in Hebrew
+  priceFrom: 'all',       // all, or a country: IL, US, …
+  priceLang: '',          // only offers in this language: he, en, …
   priceWeb: true,         // also look in shops found on the web
   couponVotes: {},
   // --- tools and this PC ---
@@ -181,6 +186,24 @@ const DEFAULTS = {
   mcpShow: 'front',       // front | split | back
   mcpAsk: 'risky',        // risky | always | never
   mcpPace: 600,
+  // The AI that runs on this PC
+  aiModel: null,          // { source, model }
+  aiFiles: [],            // model files you added
+  aiServers: [],          // other AI apps, on this PC or your own network
+  aiModelDir: '',         // where downloaded models go
+  aiDir: '',              // the only folder the AI may use for files
+  aiPromptOn: true,
+  aiPrompt: '',           // empty = the usual one
+  aiRules: [],
+  aiCan: ['web', 'tools', 'files', 'visual'], // also: commands, agents
+  aiThink: false,
+  aiContext: 8192,
+  aiTemp: 0.4,
+  aiSteps: 30,
+  aiGpu: true,
+  aiKeep: true,           // keep chats, encrypted
+  aiOutside: false,       // may use a licensed browser for Spotify and similar
+  aiBounds: null,
   backupEvery: 0,         // days, 0 = off
   backupDir: '',
   backupPass: '',         // encrypted by Windows

@@ -1,13 +1,43 @@
-const ids = ['black-hole', 'event-horizon', 'light', 'dark', 'galaxy', 'marshmallow'];
-function draw() {
-  $('#g').replaceChildren(...ids.map((id) => Themes.themes.find((t) => t.id === id)).map((t) => {
-    const pv = h('span', { className: 'pv' }, h('span', { className: 'tabsp' }, h('i'), h('i'), h('i')), h('span', { className: 'pg' }, h('i'), h('i'), h('i')));
-    for (const [k, v] of Object.entries(Themes.vars(t))) pv.style.setProperty(k, v);
-    return h('button', { className: 'th', ariaPressed: String(S.theme === t.id), onclick: () => call('save', { theme: t.id }) }, pv, h('span', { className: 'nm' }, S.theme === t.id && icon('check'), t.name));
-  }));
-  document.documentElement.style.setProperty('--sel', getComputedStyle(document.documentElement).getPropertyValue('--accent'));
+// The introduction: a cloud of light that turns into each picture while the words come in.
+const s = $('#s'), n = $('#n'), cv = $('#sky'), g = cv.getContext('2d'), calm = () => !S.animations || matchMedia('(prefers-reduced-motion:reduce)').matches; let at = -1, timer, W = 0, H = 0;
+const REPO = 'https://github.com/AssafAlmogDev/browser553', pts = (...l) => h('div', { className: 'pts' }, l.map(([ic, t], i) => h('span', { className: 'up', style: { '--w': 0.7 + i * 0.13 + 's' } }, icon(ic), t)));
+const SCENES = [
+  { shape: 'hole', t: 'This is Browser553', p: 'A browser made for the person using it. Here is what makes it different.' },
+  { shape: 'code', t: 'Free, and open to everyone', p: 'All of its code is public, so anyone can check what it does. No price, no premium version.', more: () => h('div', { className: 'acts up', style: { '--w': '.8s' } }, h('button', { className: 'btn', onclick: () => call('newTab', REPO) }, 'See the code on GitHub')) },
+  { shape: 'home', t: 'Nothing is sent to us', p: 'There is no account, no tracking and no server of ours. Your history, passwords and files stay on this PC.' },
+  { shape: 'shield', t: 'Security comes first', p: 'You decide what a website may do, and you can see everything it keeps.', more: () => pts(['stop', 'Ads and trackers blocked'], ['key', 'Passwords encrypted'], ['cookie', 'Cookies you can edit'], ['mask', 'Private tabs'], ['onion', 'Tor built in']) },
+  { shape: 'tools', t: 'Tools for everything', p: 'Already inside, with nothing to install.', more: () => pts(['ai', 'Your own AI, on your PC'], ['brush', 'Paint that tidies your shapes'], ['edit', 'PDF editor'], ['note', 'Notebook'], ['calc', 'Calculators and graphs'], ['mic', 'Recorder'], ['clock', 'Calendar and alarms'], ['money', 'Price comparison'], ['split', 'Split screen']) },
+  { shape: 'arrow', t: 'Bring your data', p: 'Sign-ins, passwords, bookmarks, history and extensions from your other browser. Want Google signed in here? Bring the cookies from a browser where you’re signed in to Google. Most of it goes by itself.', stay: true, more: () => h('div', { className: 'acts up', style: { '--w': '.8s' } }, h('button', { className: 'btn main big1', id: 'imp', onclick: leave('open', 'import/') }, 'Bring my data'), h('button', { className: 'btn big1', onclick: () => show(at + 1) }, 'Not now')) },
+  { shape: 'none', t: 'Pick a look', p: 'There are lots more in Themes, and you can change it any time.', stay: true, full: true, more: look },
+];
+const leave = (...to) => async () => { clearTimeout(timer); await call('save', { welcomed: true, introSeen: true }); call(...to); };
+function look() {
+  const box = h('div', { className: 'g', id: 'g' }), se = h('select', { className: 'field', 'aria-label': 'Search with' }), draw = () => { box.replaceChildren(...['black-hole', 'event-horizon', 'light', 'dark', 'galaxy', 'marshmallow'].map((id) => Themes.themes.find((t) => t.id === id)).map((t) => { const pv = h('span', { className: 'pv' }, h('span', { className: 'tabsp' }, h('i'), h('i'), h('i')), h('span', { className: 'pg' }, h('i'), h('i'), h('i'))); for (const [k, v] of Object.entries(Themes.vars(t))) pv.style.setProperty(k, v); return h('button', { className: 'th', ariaPressed: String(S.theme === t.id), onclick: () => call('save', { theme: t.id }).then(() => setTimeout(draw, 60)) }, pv, h('span', { className: 'nm' }, S.theme === t.id && icon('check'), t.name)); })); };
+  draw(); se.replaceChildren(...S.builtInEngines.map((x) => h('option', { value: x.id }, x.name))); se.value = S.search; se.onchange = () => call('save', { search: se.value }); return h('div', { style: { display: 'grid', gap: '20px', 'justify-items': 'center', width: '100%' } }, box, h('label', { className: 'acts' }, h('b', {}, 'Search with'), se), h('button', { className: 'btn main big1', id: 'go', onclick: leave('go', 'browser553://newtab/') }, 'Start browsing'));
 }
-onSettings(draw);
-onSettings(() => { const e = $('#se'); e.replaceChildren(...S.builtInEngines.map((x) => h('option', { value: x.id }, x.name))); e.value = S.search; e.onchange = () => call('save', { search: e.value }); });
-const leave = (to) => async () => { await call('save', { welcomed: true }); call(...to); };
-$('#imp').onclick = leave(['open', 'import/']); $('#go').onclick = leave(['go', 'browser553://newtab/']);
+function show(i) {
+  i = Math.max(0, Math.min(SCENES.length - 1, i)); if (i === at) return; at = i; const c = SCENES[i]; clearTimeout(timer); s.className = c.full ? 'full' : ''; s.replaceChildren(h('h1', { ariaLabel: c.t }, c.t.split(' ').flatMap((w, k) => [h('span', { style: { '--w': k * 0.09 + 's' } }, w), ' '])), h('p', { className: 'up', style: { '--w': '.45s' } }, c.p), c.more ? c.more() : '');
+  n.replaceChildren(h('button', { className: 'sk', onclick: () => show(i < 5 ? 5 : SCENES.length - 1) }, i < 5 ? 'Skip' : ''), ...SCENES.map((x, k) => h('button', { className: 'd' + (k === i ? ' on' : ''), title: x.t, ariaCurrent: String(k === i), onclick: () => show(k) })), h('button', { className: 'nx', style: { visibility: c.stay ? 'hidden' : '' }, onclick: () => show(i + 1) }, 'Next')); if (i >= 5) n.firstChild.style.visibility = 'hidden'; aim(c.shape); if (!c.stay && !calm()) timer = setTimeout(() => show(i + 1), 7000);
+}
+addEventListener('keydown', (e) => { if (/^(SELECT|INPUT)$/.test(e.target.tagName)) return; if (e.key === 'ArrowRight' || (e.key === ' ' && e.target === document.body)) show(at + 1); if (e.key === 'ArrowLeft') show(at - 1); if (e.key === 'Escape') show(SCENES.length - 1); });
+// ---- the cloud ----
+const COLS = ['#ffb35c', '#ff7a2a', '#c99bff', '#7a5cff', '#ffffff'], N = 1100, dots = Array.from({ length: N }, (_, i) => ({ x: 0, y: 0, vx: 0, vy: 0, tx: 0, ty: 0, r: 0.8 + ((i * 7919) % 100) / 62, c: COLS[i % 5], flat: i % 3 > 0, o: i / N })); let shape = 'none', born = 0, raf = 0;
+// Every picture is drawn small and out of sight, then the dots take the places where there is ink.
+function points(name) {
+  const c = document.createElement('canvas'), k = 260; c.width = c.height = k; const x = c.getContext('2d', { willReadFrequently: true }); x.strokeStyle = x.fillStyle = '#fff'; x.lineWidth = 15; x.lineCap = x.lineJoin = 'round'; const P = (d, fill) => { const p = new Path2D(d); fill ? x.fill(p) : x.stroke(p); };
+  if (name === 'code') { P('M78 72L22 130L78 188M182 72L238 130L182 188M150 54L110 206'); } else if (name === 'home') { P('M30 128L130 42L230 128M58 112V218H202V112'); P('M130 128a22 22 0 1 0 .1 0M130 160V196', false); } else if (name === 'shield') { P('M130 22L222 56V126C222 186 180 222 130 240C80 222 38 186 38 126V56Z'); P('M88 128L120 160L176 98'); } else if (name === 'tools') { x.lineWidth = 11; for (let i = 0; i < 9; i++) { const X = 22 + (i % 3) * 78, Y = 22 + Math.floor(i / 3) * 78; x.beginPath(); x.roundRect(X, Y, 58, 58, 15); i % 2 ? x.stroke() : x.fill(); } } else if (name === 'arrow') { P('M130 26V158M80 112L130 162L180 112M34 168V226H226V168'); }
+  const d = x.getImageData(0, 0, k, k).data, l = []; for (let b = 0; b < k; b += 3) for (let a = 0; a < k; a += 3) if (d[(b * k + a) * 4 + 3] > 120) l.push([a / k - 0.5, b / k - 0.5]); return l;
+}
+const cache = {};
+function aim(name) {
+  shape = name; born = performance.now(); const size1 = Math.min(W * 0.62, H * 0.46), cx = W / 2, cy = H * 0.3, l = name === 'hole' || name === 'none' ? null : (cache[name] ||= points(name)); dots.forEach((d, i) => { if (l) { const p = l[Math.floor((i * 0.61803 % 1) * l.length)]; d.tx = cx + p[0] * size1 + Math.sin(i * 9.1) * 1.8; d.ty = cy + p[1] * size1 + Math.cos(i * 5.3) * 1.8; } else if (name === 'none') { d.tx = ((i * 0.75487) % 1) * W; d.ty = ((i * 0.56984) % 1) * H; } }); if (calm()) { for (let i = 0; i < 90; i++) step(0, true); step(0); }
+}
+function step(t, quiet) {
+  const cx = W / 2, cy = H * 0.3, R = Math.min(W * 0.3, H * 0.2); if (!quiet) { g.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0); g.clearRect(0, 0, W, H); if (shape === 'hole') { const q = g.createRadialGradient(cx, cy, R * 0.6, cx, cy, R * 2.1); q.addColorStop(0, '#ff8a3a66'); q.addColorStop(1, '#ff8a3a00'); g.fillStyle = q; g.fillRect(0, 0, W, H); } g.globalCompositeOperation = 'lighter'; }
+  dots.forEach((d, i) => { if (shape === 'hole') { const a = d.o * Math.PI * 2 * 21 + t * (0.0011 - d.o * 0.0006), r = R * (1 + d.o ** 2 * 1.25), flat = i % 3 ? 0.27 : 1; d.tx = cx + Math.cos(a) * r * (flat < 1 ? 1.45 : 1); d.ty = cy + Math.sin(a) * r * flat; if (flat === 1) { d.tx = cx + Math.cos(a) * R * 1.04; d.ty = cy + Math.sin(a) * R * 1.04; } } else if (shape === 'none') { d.tx = (d.tx + 0.06 * d.r) % W; } const late = calm() ? 1 : Math.max(0, Math.min(1, (t - born - (i % 40) * 9) / 260)); d.vx = (d.vx + (d.tx - d.x) * 0.014 * late) * 0.86; d.vy = (d.vy + (d.ty - d.y) * 0.014 * late) * 0.86; d.x += d.vx; d.y += d.vy; });
+  const ink = (test) => { for (const c of COLS) { g.fillStyle = c; g.beginPath(); for (const d of dots) if (d.c === c && test(d)) g.rect(d.x - d.r, d.y - d.r, d.r * 2, d.r * 2); g.fill(); } }; // one stroke of the brush for each colour keeps it light
+  if (!quiet) { g.globalAlpha = shape === 'none' ? 0.35 : 0.85; ink(() => true); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; if (shape === 'hole') { g.fillStyle = '#05030b'; g.beginPath(); g.arc(cx, cy, R * 0.93, 0, 7); g.fill(); g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.85; ink((d) => d.flat && d.ty > cy); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; } }
+}
+const size0 = () => { W = innerWidth; H = innerHeight; cv.width = W * devicePixelRatio; cv.height = H * devicePixelRatio; if (at >= 0) aim(SCENES[at].shape); }; addEventListener('resize', size0);
+const loop = (t) => { if (!document.hidden && !calm()) step(t); raf = requestAnimationFrame(loop); };
+ready.then(() => { size0(); dots.forEach((d, i) => { const a = i * 2.4; d.x = W / 2 + Math.cos(a) * W; d.y = H * 0.3 + Math.sin(a) * H; }); const k = SCENES.findIndex((x) => x.shape === location.hash.slice(1)); show(k >= 0 ? k : 0); raf = requestAnimationFrame(loop); });

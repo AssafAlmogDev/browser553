@@ -31,3 +31,6 @@ reorder($('#tiles'), '.cell', (l) => { call('newtab').then(({ top }) => call('sa
 async function events() { if (!S.ntEvents) return $('#evs').replaceChildren(); const { events: l } = await call('planner'), now = new Date(), next = l.map((e) => [e, Cal.next(e, now)]).filter(([, d]) => d && d - now < 7 * 864e5).sort((a, b) => a[1] - b[1]).slice(0, 3); $('#evs').replaceChildren(...next.map(([e, d]) => h('button', { className: 'chip', onclick: () => call('open', 'time/?day=' + Cal.key(d)) }, icon(e.kind === 'birthday' ? 'cake' : 'clock'), e.title, h('small', {}, Cal.key(d) === Cal.key(now) ? e.time || 'today' : d.toLocaleDateString(undefined, { weekday: 'short' }) + (e.time ? ' ' + e.time : ''))))); }
 browser553.on('planner', () => ready.then(events));
 ready.then(tiles).then(events);
+// Makes only this tab private.
+ready.then(() => call('tabPrivate')).then((x) => { const l = $('#pv'), e = $('input', l); l.hidden = x.window; e.checked = x.on; l.classList.toggle('on', x.on); e.onchange = () => call('tabPrivate', e.checked); });
+$('#bring').onclick = () => call('open', 'import/'); $('#intro').onclick = () => call('open', 'welcome/'); onSettings(() => { $('#help').hidden = S.ntHelp === false; });

@@ -1,73 +1,60 @@
-const jump = () => { const e = location.hash && document.getElementById(location.hash.slice(1)); if (e) e.scrollIntoView({ behavior: 'smooth' }); };
-addEventListener('hashchange', jump);
-const line = (t, bad) => h('div', { className: bad ? 'bad' : '' }, t);
-const copy = (t) => h('button', { className: 'btn', style: { padding: '3px 11px', 'font-size': '13px' }, onclick: (e) => { call('copy', t); e.target.textContent = 'Copied'; } }, 'Copy');
-let say = () => {};
-browser553.on('import-progress', (t) => say(t));
-
-let profiles = [];
-const fromFile = () => { const r = h('span', { role: 'status' }); return h('div', { className: 'acts', style: { 'margin-top': '12px' } }, h('button', { className: 'btn', onclick: async () => { try { const x = await call('importBookmarksFile'); if (x) r.textContent = x.n + ' bookmarks added'; } catch (e) { r.textContent = why(e); } } }, 'Use a bookmarks file'), r); };
-async function part1() {
-  const box = $('#scan');
-  if (!profiles.length) return box.replaceChildren(line('No other browser was found on this PC.'), fromFile());
-  const who = h('select', { className: 'field', 'aria-label': 'Import from' }, profiles.map((p) => h('option', { value: p.id }, p.name)));
-  const rows = h('div'), res = h('div', { className: 'res', role: 'status' }), go = h('button', { className: 'btn main' }, 'Import');
-  let want = {};
-  const show = () => {
-    const p = profiles.find((x) => x.id === who.value); want = {};
-    const row = (k, t, note, has) => { const c = h('input', { type: 'checkbox', className: 'switch', id: k, checked: has, disabled: !has }); want[k] = c; return h('div', { className: 'row' }, h('label', { className: 't', htmlFor: k }, h('b', {}, t), h('small', {}, note)), c); };
-    rows.replaceChildren(row('bookmarks', 'Bookmarks', p.bookmarks ? `${p.bookmarks} found` : 'None found', !!p.bookmarks), row('history', 'History', 'Up to 50,000 pages', p.history),
-      ...(p.fox ? [row('cookies', 'Sign-ins', 'Copied directly from ' + p.browser, p.cookies)] : [row('extensions', 'Extensions', p.extensions.map((x) => x.name).join(', ') || 'None found', !!p.extensions.length),
-      row('siteData', 'Site and extension data', 'Keeps some sites signed in, plus your extension settings. Replaces site data already in Browser553', p.siteData)]));
-  };
-  who.onchange = show; show();
-  go.onclick = async () => {
-    go.disabled = true; say = (t) => res.replaceChildren(line(t));
-    const r = await call('importFrom', who.value, Object.fromEntries(Object.entries(want).map(([k, c]) => [k, c.checked])));
-    const l = [], err = (n, x) => x.error && l.push(line(`${n}: ${x.error}`, true));
-    if (r.bookmarks) err('Bookmarks', r.bookmarks) || l.push(line(`${r.bookmarks.n} bookmarks added`));
-    if (r.history) err('History', r.history) || l.push(line(`${r.history.n} history pages added`));
-    if (r.cookies) err('Sign-ins', r.cookies) || l.push(line(`${r.cookies.ok} sign-in cookies copied`));
-    if (r.extensions) { if (!err('Extensions', r.extensions)) { l.push(line(`${r.extensions.ok.length} extensions installed`)); r.extensions.failed.forEach((f) => l.push(line('Not installed: ' + f, true))); } }
-    if (r.siteData && !err('Site data', r.siteData)) l.push(line('Site data is ready. Restart Browser553 to finish.'), h('div', {}, h('button', { className: 'btn main', onclick: () => call('restart') }, 'Restart Browser553')));
-    res.replaceChildren(...l); go.disabled = false;
-  };
-  box.replaceChildren(who, rows, h('div', { className: 'acts', style: { 'margin-top': '14px' } }, go), res, fromFile());
+// Bring your data: pick a browser, press one button, and it does as much as it can by itself.
+const m = $('#m'), Q = new URLSearchParams(location.search), onlySign = !!Q.get('go') || location.hash === '#signins'; let profiles = [], P = null, want = {}, stop = false; const hear = { bring: () => {}, bridge: () => {}, prog: () => {} };
+browser553.on('import-progress', (t) => hear.prog(t)); browser553.on('bring', (o) => hear.bring(o)); browser553.on('bridge', (r) => hear.bridge(r));
+const line = (t, bad) => h('div', { className: bad ? 'bad' : '' }, t), copy = (t, l = 'Copy') => h('button', { className: 'btn sm', onclick: (e) => { call('copy', t); e.target.textContent = 'Copied'; } }, l), MARK = { Brave: '#fb542b', 'Google Chrome': '#1a73e8', 'Microsoft Edge': '#0c8ea4', Firefox: '#ff7139', Opera: '#e0202e', 'Opera GX': '#c4214f', Vivaldi: '#ef3939' };
+const hole = () => h('div', { className: 'suck', ariaHidden: 'true' }, ...Array.from({ length: 14 }, (_, i) => h('i', { style: { '--a': (i * 137) % 360 + 'deg', '--d': (i * 0.21).toFixed(2) + 's' } })), h('b'));
+// ---- 1. which browser ----
+function pickBrowser() {
+  const card = (p) => h('button', { className: 'bcard', 'data-id': p.id, onclick: () => { P = p; onlySign ? go({ signins: true }) : choose1(); } }, h('span', { className: 'bic', style: { background: MARK[p.browser] || 'var(--accent)' } }, p.browser.replace(/^(Google|Microsoft) /, '')[0]), h('span', { className: 'w' }, h('b', {}, p.name), h('small', {}, p.google ? 'Signed in to Google: ' + p.google : [p.bookmarks && many(p.bookmarks, 'bookmark'), p.history && 'history', p.extensions.length && many(p.extensions.length, 'extension')].filter(Boolean).join(', ') || 'Ready')), p.google && h('span', { className: 'gtag' }, 'Google'));
+  const l = [...profiles].sort((a, b) => !!b.google - !!a.google || (b.browser === 'Brave') - (a.browser === 'Brave'));
+  m.replaceChildren(h('h1', {}, onlySign ? 'Bring your sign-ins' : 'Bring your data'), h('p', { className: 'lead' }, 'Which browser is it in? Everything stays on this PC, and your other browser keeps all of it.'), h('p', { className: 'gnote' }, icon('key'), h('span', {}, h('b', {}, 'Want Google and YouTube signed in here? '), 'Google doesn’t let new browsers sign in, so bring the cookies from a browser where you’re already signed in to Google.')),
+    h('div', { className: 'bcards' }, l.map(card)), !l.length && h('p', { className: 'lead' }, 'No other browser was found on this PC.'), h('div', { className: 'acts more1' }, h('button', { className: 'btn', onclick: () => { P = null; passwords([]); } }, 'Only passwords'), fromFile()));
 }
-function part2() {
-  const box = $('#sign'), start = h('button', { className: 'btn main' }, 'Get started');
-  const list = [...new Map(profiles.filter((p) => !p.fox).map((p) => [p.browser, p])).values()], which = h('select', { className: 'field', 'aria-label': 'Browser' }, list.map((p, i) => h('option', { value: i }, p.browser)));
-  if (!list.length) list.push({ browser: 'your browser', extPage: 'chrome://extensions' });
-  start.onclick = async () => {
-    const b = list[+which.value || 0], dir = await call('bridgeStart'), status = h('p', { role: 'status' }, `Waiting for ${b.browser}…`);
-    const off = h('button', { className: 'btn', onclick: async () => { await call('bridgeStop'); part2(); } }, 'Cancel');
-    box.replaceChildren(h('ol', {}, h('li', {}, `In ${b.browser}, open YouTube and make sure you’re signed in.`), h('li', {}, `In ${b.browser}, go to `, h('code', {}, b.extPage), ' ', copy(b.extPage)), h('li', {}, 'Turn on ', h('b', {}, 'Developer mode'), '.'),
-      h('li', {}, 'Press ', h('b', {}, 'Load unpacked'), ' and choose this folder: ', h('code', {}, dir), ' ', copy(dir)), h('li', {}, 'Click the new ', h('b', {}, 'Browser553 Bridge'), ' icon, then ', h('b', {}, 'Send to Browser553'), '.')),
-    h('div', { className: 'acts' }, h('button', { className: 'btn', onclick: () => call('bridgeShow') }, 'Show the folder'), off, status));
-    const again = () => h('button', { className: 'btn', onclick: () => start.onclick() }, 'Try again');
-    done = (r) => box.replaceChildren(r.google ? line('Your Google sign-in is here, so YouTube should open signed in.') : line(`No Google sign-in came across. Open YouTube in ${b.browser}, check that you’re signed in there, then try again. If you use several profiles, add the helper in the one that’s signed in.`, true), h('div', { className: 'acts', style: { margin: '10px 0' } }, r.google ? h('button', { className: 'btn main', onclick: () => call('newTab', 'https://www.youtube.com/') }, 'Open YouTube') : again()), line(`${r.ok} cookies copied${r.failed ? `, ${r.failed} skipped` : ''}.`), line('Some sites, such as banks, tie a sign-in to one browser and may ask you again.'),
-      line('Now remove Browser553 Bridge from the other browser. It has done its job.'), h('div', { className: 'acts', style: { 'margin-top': '12px' } }, r.tabs > 0 && h('button', { className: 'btn main', onclick: async (e) => { const n = await call('braveTabs'); e.target.replaceWith(`${n} tabs added, asleep until you click them`); } }, `Bring over ${r.tabs} open tabs`)));
+const fromFile = () => { const r = h('span', { role: 'status' }); return h('span', { className: 'acts' }, h('button', { className: 'btn', onclick: async () => { try { const x = await call('importBookmarksFile'); if (x) r.textContent = x.n + ' bookmarks added'; } catch (e) { r.textContent = why(e); } } }, 'Use a bookmarks file'), r); };
+// ---- 2. what to bring ----
+function choose1() {
+  const p = P, sw = {}, row = (k, t, note, has, on = has) => { const c = h('input', { type: 'checkbox', className: 'switch', id: k, checked: on, disabled: !has }); sw[k] = c; return h('div', { className: 'row' }, h('label', { className: 't', htmlFor: k }, h('b', {}, t), h('small', {}, note)), c); };
+  m.replaceChildren(h('h1', {}, 'From ' + p.name), h('p', { className: 'lead' }, 'Turn off what you don’t want.'), h('section', { id: 'scan' }, row('signins', 'Sign-ins (cookies)', 'Keeps you signed in to your websites' + (p.google ? `, with Google as ${p.google}` : ''), true), row('passwords', 'Passwords', 'You press one Export button, the rest goes by itself', true), row('bookmarks', 'Bookmarks', p.bookmarks ? `${p.bookmarks} found` : 'None found', !!p.bookmarks), row('history', 'History', 'Up to 50,000 pages', p.history),
+    !p.fox && row('extensions', 'Extensions', p.extensions.map((x) => x.name).join(', ') || 'None found', !!p.extensions.length), !p.fox && row('siteData', 'Extension settings and site data', 'Replaces the site data already in Browser553 and needs a restart', p.siteData, false)),
+  h('div', { className: 'acts' }, h('button', { className: 'btn main big1', onclick: () => go(Object.fromEntries(Object.entries(sw).map(([k, c]) => [k, c.checked]))) }, 'Bring it all over'), h('button', { className: 'btn', onclick: pickBrowser }, 'Another browser')));
+}
+// ---- 3. working on it ----
+const NAMES = { bookmarks: 'Bookmarks', history: 'History', extensions: 'Extensions', siteData: 'Extension settings and site data', signins: 'Sign-ins', passwords: 'Passwords' }; let restart = false;
+async function go(w) {
+  want = w; stop = false; restart = false; const p = P, keys = ['bookmarks', 'history', 'extensions', 'signins', 'siteData', 'passwords'].filter((k) => w[k]); if (!keys.length) return; const rows = {}, now = h('p', { className: 'now', role: 'status' }), help = h('div', { id: 'sign' }), list = h('div', { className: 'steps' }, keys.map((k) => (rows[k] = h('div', { className: 'stp' }, h('i'), h('b', {}, NAMES[k]), h('span')))));
+  const set = (k, cls, t) => { rows[k].className = 'stp ' + cls; rows[k].lastChild.replaceChildren(t || ''); rows[k].firstChild.replaceChildren(cls === 'ok' ? icon('check') : cls === 'no' ? icon('x') : ''); };
+  const undo = h('button', { className: 'btn', onclick: async () => { stop = true; await call('bringStop'); pickBrowser(); } }, 'Cancel'); m.replaceChildren(hole(), h('h1', { style: { 'text-align': 'center' } }, 'Working on it'), now, help, list, h('div', { className: 'acts', style: { 'justify-content': 'center' } }, undo)); hear.prog = (t) => { now.textContent = t; };
+  const simple = async (k, key = k) => { set(k, 'on'); const r = (await call('importFrom', p.id, { [key]: true }))[key]; if (r.error) throw new Error(r.error); return r; };
+  for (const k of keys) { if (stop) return; try {
+    if (k === 'bookmarks' || k === 'history') set(k, 'ok', (await simple(k)).n.toLocaleString() + ' added'); else if (k === 'extensions') { const r = await simple(k); set(k, r.ok.length || !r.failed.length ? 'ok' : 'no', `${r.ok.length} installed${r.failed.length ? `, ${r.failed.length} not possible` : ''}`); if (r.failed.length) rows[k].title = r.failed.join('\n'); }
+    else if (k === 'siteData') { await simple(k); restart = true; set(k, 'ok', 'Ready after a restart'); }
+    else if (k === 'signins') { set(k, 'on'); if (p.fox) { const r = await simple(k, 'cookies'); set(k, 'ok', many(r.ok, 'cookie')); } else { const r = await signIns(now, help); if (!r) return; set(k, r.google || !p.google ? 'ok' : 'no', many(r.ok, 'cookie') + (r.google ? ', Google is signed in' : p.google ? ', but no Google sign-in was among them' : '')); help.replaceChildren(); if (r.google) help.append(line('Your Google sign-in is here, so YouTube should open signed in.')); if (r.tabs) { const b = h('button', { className: 'btn sm', onclick: async () => { const n = await call('braveTabs'); b.replaceWith(`${n} tabs added, asleep until you click them`); } }, `Also bring ${many(r.tabs, 'open tab')}`); help.append(b); } } }
+    else if (k === 'passwords') { set(k, 'on'); now.textContent = ''; const l = [...list.children].map((x) => x.cloneNode(true)); return passwords(l, help.childNodes.length ? [...help.childNodes] : []); }
+  } catch (e) { set(k, 'no', why(e)); } } if (!stop) finish([...list.children], [...help.childNodes]);
+}
+// Opens the other browser with a helper that sends by itself. If that can't work, says exactly what to press.
+const signIns = (now, help) => new Promise(async (ok) => {
+  const p = P, end = (r) => { hear.bring = () => {}; hear.bridge = () => {}; call('bringDone'); ok(r); }; hear.bridge = end;
+  const hand = async () => {
+    const r = await call('bringByHand', p.id); now.textContent = `Waiting for ${p.browser}. It goes on by itself after step 3.`;
+    help.replaceChildren(h('div', { className: 'hand' }, h('p', {}, `${p.browser} only lets you add the helper yourself. ${p.browser} is opening now, and three small steps are left:`), h('ol', {}, h('li', {}, `In the new ${p.browser} window, click the address bar and press `, h('kbd', {}, 'Ctrl'), ' + ', h('kbd', {}, 'V'), ', then ', h('kbd', {}, 'Enter'), '. The address ', h('code', {}, r.page), ' is already copied. ', copy(r.page, 'Copy it again')), h('li', {}, 'Turn on ', h('b', {}, 'Developer mode'), ' at the top right.'), h('li', {}, 'Press ', h('b', {}, 'Load unpacked'), ', paste this into the address bar of the window that opens and press ', h('b', {}, 'Select Folder'), ': ', h('code', {}, r.dir), ' ', copy(r.dir, 'Copy the folder'))), h('p', { className: 'hint' }, 'The helper sends your cookies to Browser553 on this PC and then removes itself.')));
   };
-  // Brave first: Chrome can lock a Google sign-in to itself.
-  which.value = Math.max(0, list.findIndex((p) => p.browser === 'Brave'));
-  box.replaceChildren(h('p', { className: 'hint' }, 'Browsers lock their sign-ins, so they have to hand them over themselves, using a small helper extension. For Firefox, use part 1.'), h('div', { className: 'acts' }, list[0].browser !== 'your browser' && which, start));
+  const info = await call('bringInfo', p.id); if (!info.auto || Q.get('hand')) return hand(); const manual = h('button', { className: 'lnk', onclick: hand }, 'It isn’t working, show me how to do it by hand');
+  hear.bring = ({ step }) => { if (step === 'close') { if (help.dataset.s === 'close') return; help.dataset.s = 'close'; now.textContent = `Waiting until ${p.browser} is closed.`; help.replaceChildren(h('div', { className: 'hand' }, h('p', {}, `${p.browser} has to restart once to hand over its sign-ins. Your tabs open again right after. Save anything you’re typing there first.`), h('div', { className: 'acts' }, h('button', { className: 'btn main', onclick: (e) => { e.target.disabled = true; call('bringClose', p.id); setTimeout(() => { e.target.disabled = false; if (help.dataset.s === 'close') help.querySelector('.hint').textContent = `Still open? ${p.browser} may be running in the background: right-click its icon next to the clock and choose Exit.`; }, 5000); } }, `Close ${p.browser} for me`)), h('p', { className: 'hint' }, 'It goes on by itself once it’s closed.')), manual); return; } help.dataset.s = step; if (step === 'opening') { now.textContent = `Opening ${p.browser}…`; help.replaceChildren(); } if (step === 'waiting') { now.textContent = `${p.browser} is handing over your sign-ins. This can take a minute.`; help.replaceChildren(manual); } if (step === 'slow') hand(); };
+  call('bringAuto', p.id).catch(hand);
+});
+// ---- 4. passwords ----
+function passwords(before, extra = []) {
+  const p = P, box = h('div', { id: 'pw' }), st = h('p', { className: 'now', role: 'status' }), srcs = [...(p && !p.fox ? [['google', 'Google Passwords']] : !p ? [['google', 'Google Passwords']] : []), ...(p ? [['own', p.browser + ' itself']] : [])];
+  const found = ({ step, n, file }) => { if (step !== 'passwords') return; hear.bring = () => {}; done1(n, file); }, done1 = (n, file) => { const del = h('button', { className: 'btn main', onclick: async () => { await call('passwordsDeleteFile'); del.replaceWith(line('The file is deleted.')); } }, `Delete ${file}`); finish(before, [...extra, line(`${many(n, 'password')} saved and encrypted.`), line('The exported file isn’t protected: anyone who opens it can read your passwords. Delete it now.'), del]); };
+  const by = async (from) => { hear.bring = found; await call('passwordsWatch', p?.id || null, from); st.textContent = 'Waiting for the file. It’s picked up by itself from your Downloads.'; const b = p?.browser || 'your browser'; box.replaceChildren(h('div', { className: 'hand' }, h('ol', {}, from === 'google' ? [p ? h('li', {}, `${b} is opening Google Passwords.`) : h('li', {}, 'In the browser where you’re signed in to Google, open ', h('code', {}, 'passwords.google.com/options'), '. It’s already copied. ', copy('https://passwords.google.com/options', 'Copy it again')), h('li', {}, 'Next to Export passwords, press ', h('b', {}, 'Download file'), ' and confirm with your Google password.')] : [h('li', {}, `In the new ${b} window, click the address bar and press Ctrl + V, then Enter. `, h('code', {}, p.pwPage), ' is already copied. ', copy(p.pwPage, 'Copy it again')), h('li', {}, p.fox ? 'Open the menu at the top right and press ' : 'Next to Export passwords, press ', h('b', {}, p.fox ? 'Export passwords' : b === 'Microsoft Edge' ? 'Export' : 'Download file'), '.')], h('li', {}, 'Save it in Downloads. The rest happens here by itself.')))); };
+  const pick = h('button', { className: 'btn', onclick: async () => { try { const r = await call('passwordsImport'); if (r) done1(r.n, r.file); } catch (e) { st.textContent = why(e); } } }, 'I already have a file');
+  box.append(h('div', { className: 'acts' }, srcs.map(([k, l], i) => h('button', { className: 'btn' + (i ? '' : ' main'), onclick: () => by(k) }, l))));
+  m.replaceChildren(h('h1', {}, 'Your passwords'), h('p', { className: 'lead' }, 'Where are they saved? Browsers only give passwords out as a file that you ask for yourself, so there is one button you have to press. The page for it opens for you.'), box, st, h('div', { className: 'acts' }, pick, h('button', { className: 'btn', onclick: async () => { await call('bringStop'); before.length ? finish(before, extra) : pickBrowser(); } }, before.length ? 'Skip passwords' : 'Back')));
 }
-let done = () => {};
-browser553.on('bridge', (r) => done(r));
-function part3() {
-  const steps = { 'Google Passwords': ['Open ', 'https://passwords.google.com/options', 'Press ', 'Download file', ' next to Export passwords.'] };
-  for (const p of profiles) steps[p.browser] = p.fox ? ['Open ', p.pwPage, 'Open the menu (top right) and press ', 'Export passwords', '.'] : ['Open ', p.pwPage, 'Next to Export passwords, press ', p.browser === 'Microsoft Edge' ? 'Export' : 'Download file', '.'];
-  steps['Password manager'] = ['Open your password manager', '', 'Export as ', 'CSV', '.'];
-  const from = h('select', { className: 'field', 'aria-label': 'Passwords from' }, Object.keys(steps).map((k) => h('option', {}, k))), how = h('ol');
-  const tell = () => { const [a, u, b, c, d] = steps[from.value]; how.replaceChildren(h('li', {}, a, u && h('code', {}, u), ' ', u && copy(u), from.value === 'Google Passwords' && ' in the browser where you’re signed in to Google.'), h('li', {}, b, h('b', {}, c), d), h('li', {}, 'Choose that file here.')); }; from.onchange = tell; tell();
-  const box = $('#pw'), res = h('div', { className: 'res', role: 'status' });
-  const pick = h('button', { className: 'btn main', onclick: async () => {
-    try {
-      const r = await call('passwordsImport'); if (!r) return;
-      const del = h('button', { className: 'btn main', onclick: async () => { await call('passwordsDeleteFile'); del.replaceWith('File deleted.'); } }, `Delete ${r.file}`);
-      res.replaceChildren(line(`${r.n} passwords saved and encrypted.`), line('The exported file is not protected: anyone who opens it can read your passwords.'), h('div', {}, del));
-    } catch (e) { res.replaceChildren(line(e.message.replace(/^.*?Error: /, ''), true)); }
-  } }, 'Choose the file');
-  box.replaceChildren(h('div', { style: { 'margin-bottom': '12px' } }, from), how, h('div', { className: 'acts' }, pick), res);
+function finish(rows, extra) {
+  hear.prog = () => {}; for (const r of rows) if (/ on\b/.test(r.className)) r.className = 'stp';
+  m.replaceChildren(h('h1', {}, 'All done'), h('p', { className: 'lead' }, 'Some sites, such as banks, tie a sign-in to one browser and may ask you again.'), h('div', { className: 'steps' }, rows), h('div', { id: 'sign', className: 'res' }, extra), h('div', { className: 'acts' }, restart && h('button', { className: 'btn main', onclick: () => call('restart') }, 'Restart Browser553'), want.signins && h('button', { className: 'btn' + (restart ? '' : ' main'), onclick: () => call('newTab', 'https://www.youtube.com/') }, 'Open YouTube'), h('button', { className: 'btn', onclick: pickBrowser }, 'Bring from another browser'), h('button', { className: 'btn', onclick: () => call('go', 'browser553://newtab/') }, 'Start browsing')));
 }
-ready.then(async () => { profiles = await call('importScan'); part1(); part2(); part3(); if (new URLSearchParams(location.search).get('go') && profiles.some((p) => !p.fox)) await $('#sign .main').onclick(); jump(); });
+ready.then(async () => { m.replaceChildren(h('p', { className: 'lead' }, 'Looking for your browsers…')); profiles = await call('importScan'); location.hash === '#passwords' ? passwords([]) : pickBrowser(); });
+addEventListener('pagehide', () => call('bringStop'));

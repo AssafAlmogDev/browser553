@@ -21,7 +21,7 @@ async function collect(ctx) {
 }
 async function restore(ctx, d, importer) {
   const n = {}; for (const k of FILES) if (d[k]) { ctx[k].data = d[k]; ctx[k].save(); }
-  if (d.settings) { ctx.settings.data = { ...ctx.settings.data, ...d.settings, backupPass: ctx.settings.data.backupPass }; ctx.settings.save(); } if (d.planner) { ctx.planner.store.data = d.planner; ctx.planner.changed(); }
+  if (d.settings) { ctx.settings.data = { ...ctx.settings.data, ...d.settings, priceFrom: d.settings.priceFrom === 'il' ? 'IL' : d.settings.priceFrom || 'all', backupPass: ctx.settings.data.backupPass }; ctx.settings.save(); } if (d.planner) { ctx.planner.store.data = d.planner; ctx.planner.changed(); }
   for (const p of d.passwords || []) ctx.vault.put(p.origin, p.username, p.password); if (d.passwords?.length) ctx.vault.save(); n.passwords = d.passwords?.length || 0;
   ctx.history.merge(d.history || []); n.history = d.history?.length || 0; n.cookies = (await importer.setCookies(ctx.session, d.cookies || [])).ok; n.docs = await ctx.docs.putAll(d.docs || []); n.bookmarks = d.bookmarks?.length || 0; return n;
 }
