@@ -1,0 +1,33 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Browser553</title>
+<link rel="stylesheet" href="common.css"><link rel="stylesheet" href="ui.css"></head><body>
+<div id="tabs" role="tablist" aria-label="Tabs"><div id="list"></div><button id="new" class="ib" title="New tab (Ctrl+T)" data-i="plus"></button></div>
+<div id="bar"><i id="prog" hidden></i>
+  <button class="ib" id="back" title="Back (Alt+Left)" data-i="back"></button>
+  <button class="ib" id="fwd" title="Forward (Alt+Right)" data-i="forward"></button>
+  <button class="ib" id="reload" title="Reload (Ctrl+R)"></button>
+  <button class="ib" id="home" title="Home (Alt+Home)" data-i="home" hidden></button>
+  <div id="omni"><button class="ib" id="site" title="Site options"></button>
+    <input id="url" type="text" spellcheck="false" autocomplete="off" placeholder="Search or type a website" aria-label="Search or type a website">
+    <button class="ib" id="zoomchip" title="Zoom" hidden></button><button class="ib" id="read" title="Clean reading" data-i="book" hidden></button><button class="ib" id="named" title="Recognised site: give this site a name" data-i="tag"></button>
+    <button class="ib" id="key" title="Fill saved password" data-i="key" hidden></button>
+    <button class="ib" id="cookie" title="Cookies of this site" data-i="cookie" hidden></button>
+    <button class="ib" id="star" title="Bookmark this page (Ctrl+D)" data-i="star"></button></div>
+  <button class="ib" id="split" title="Split screen (Ctrl+\)" data-i="split"></button>
+  <button class="ib" id="pip" title="Pop out video (Alt+P)" data-i="pip"></button>
+  <button class="ib" id="sound" title="Sound mixer (Ctrl+Shift+M)" data-i="sound"></button>
+  <button class="ib" id="clock" title="Clock and calendar (Ctrl+Shift+K)" data-i="clock"></button>
+  <button class="ib" id="stats" title="Computer stats" data-i="chip"></button>
+  <button class="ib" id="palette" title="Command palette (Ctrl+K)" data-i="search"></button>
+  <button class="ib" id="mask" title="Private window" data-i="mask"></button>
+  <span id="exts"></span>
+  <button class="ib" id="puzzle" title="Extensions (Ctrl+Shift+E)" data-i="puzzle"></button>
+  <button class="ib" id="dl" title="Downloads (Ctrl+J)" data-i="down" hidden></button>
+  <button class="ib" id="tools" title="Tools" data-i="dots"></button>
+  <button class="ib" id="menu" title="Quick panel" data-i="menu"></button>
+</div>
+<div id="marks" hidden></div>
+<div id="notes"><div id="ai" hidden></div><div id="bars" role="status"></div></div>
+<div id="find" hidden><input id="ft" class="field" type="text" placeholder="Find on this page" aria-label="Find on this page"><span id="fc"></span>
+  <button class="ib" id="fp" title="Previous" data-i="back"></button><button class="ib" id="fn" title="Next" data-i="forward"></button><button class="ib" id="fx" title="Close (Esc)" data-i="stop"></button></div>
+<div id="slot"><div id="panes"></div><div id="zones" hidden></div></div>
+<script src="themes.js"></script><script src="common.js"></script><script src="ring.js"></script><script src="ui.js"></script></body></html>

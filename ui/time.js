@@ -1,0 +1,1 @@
+ready.then(() => TimeUI($('#t')));

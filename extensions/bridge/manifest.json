@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Browser553 Bridge",
+  "version": "1.0.0",
+  "description": "One-time copy of your sign-ins and open tabs to Browser553, on this PC only.",
+  "permissions": ["cookies", "tabs"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_popup": "popup.html", "default_title": "Send to Browser553" }
+}

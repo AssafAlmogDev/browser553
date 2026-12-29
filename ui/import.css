@@ -1,0 +1,4 @@
+section{padding:22px 24px;border-radius:calc(var(--r) + 6px);background:var(--soft);margin-bottom:16px}section h2{font-size:21px;margin-bottom:4px}
+.hint{color:var(--dim);margin-bottom:14px}.res{margin-top:14px;display:grid;gap:5px;overflow-wrap:anywhere}.res .bad{font-weight:600}
+ol{margin:0 0 16px;padding-left:22px;display:grid;gap:9px}code{background:var(--line);padding:2px 8px;border-radius:7px;font:13px/1.5 Consolas,monospace;user-select:all}
+.acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.row small{overflow-wrap:anywhere}

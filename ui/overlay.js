@@ -1,0 +1,166 @@
+const box = $('#box');
+// scrollHeight, because the visible height is limited by the overlay's current size.
+const fit = () => call('overlaySize', box.scrollHeight + 2);
+new ResizeObserver(fit).observe(box);
+const kinds = { search: 'search', go: 'window', tab: 'tab', bookmark: 'star', history: 'clock', site: 'tag' };
+function suggest({ items, pick }) {
+  box.className = '';
+  box.replaceChildren(...items.map((x, i) => h('button', { className: 's' + (i === pick ? ' on' : ''), tabIndex: -1, onmousedown: (e) => { e.preventDefault(); if (x.kind === 'tab') call('activate', x.id); else call('go', x.url); } },
+    x.icon ? favicon(x.icon, hostOf(x.url)) : icon(kinds[x.kind]), h('span', { className: 'n' }, x.title || hostOf(x.url)),
+    h('span', { className: 'u' }, x.kind === 'search' ? x.note : x.kind === 'tab' ? 'Switch to this tab' : x.kind === 'go' ? '' : x.kind === 'site' ? x.note || hostOf(x.url) : hostOf(x.url)))));
+}
+async function panel({ isPrivate }) {
+  box.className = 'panel';
+  const n = S.night, tile = (i, label, fn) => h('button', { className: 'tile', onclick: fn }, icon(i), label);
+  const open = (p) => () => call('open', p);
+  const mem = h('span', {}, '');
+  const slider = h('input', { type: 'range', min: 5, max: 85, value: n.level, 'aria-label': 'How dark night mode is' });
+  slider.oninput = () => call('save', { night: { on: true, level: +slider.value } });
+  const sw = h('input', { type: 'checkbox', className: 'switch', id: 'night', checked: S.nightNow });
+  // Turning it off by hand also stops the schedule, or it would switch straight back on.
+  sw.onchange = () => call('save', { night: { on: sw.checked, ...(!sw.checked && S.night.auto ? { auto: false } : {}) } });
+  box.replaceChildren(
+    h('div', { className: 'card' }, h('div', { className: 'line' }, icon('moon'), h('b', {}, 'Night mode'), sw), slider),
+    h('div', { className: 'card' }, ...[['clock', 'Keep history', S.historyDays !== 0, (v) => call('keepHistory', v)], ['cookie', 'Keep cookies after closing', !S.cookiesForgetAll, (v) => call('save', { cookiesForgetAll: !v })], ['mask', 'Really private', !!S.privateWas, (v) => call('reallyPrivate', v).then(() => panel({ isPrivate }))]].map(([i, l, on, f]) => { const e = h('input', { type: 'checkbox', className: 'switch', checked: on, 'aria-label': l, onchange: () => f(e.checked) }); return h('div', { className: 'line' }, icon(i), h('b', {}, l), e); })),
+    h('div', { className: 'tiles' }, tile('palette', 'Themes', open('themes/')), tile('gear', 'Settings', open('settings/')), tile('pip', 'Pop out', () => call('pip')),
+      tile('clock', 'History', open('library/#history')), tile('star', 'Bookmarks', open('library/#bookmarks')), tile('down', 'Downloads', open('library/#downloads')),
+      tile('puzzle', 'Extensions', open('library/#extensions')), tile('shield', 'Permissions', open('library/#permissions')), tile('book', 'Clean reading', () => call('reader')), tile('dots', 'Tools', () => toolsBox()), tile('key', 'Passwords', open('library/#passwords')), tile('box', 'Import', open('import/')),
+      tile('window', 'New window', () => call('newWindow', false)), tile('mask', 'Private', () => call('newWindow', true)), tile('onion', 'Tor window', () => call('newWindow', 'tor')), tile('cookie', 'Cookies', open('library/#cookies')), tile('down', 'Torrents', open('torrent/')), tile('print', 'Print', () => call('print'))),
+    h('div', { className: 'foot' }, mem, h('button', { onclick: async () => { const k = await call('sleepAll'); mem.textContent = k ? `${k} tab${k > 1 ? 's' : ''} asleep` : 'Nothing to put to sleep'; } }, 'Sleep other tabs')));
+  fit();
+  call('memory').then((m) => { mem.textContent = `Using ${m} MB`; });
+}
+const title = (t, ...more) => h('div', { className: 'head' }, h('h3', {}, t), ...more);
+let leave, stopLive = () => {};
+function zoomBox({ percent }) {
+  box.className = 'panel zoom';
+  const show = h('b', {}, percent + '%'), z = (d) => async () => { show.textContent = (await call('zoom', d)) + '%'; };
+  const go = () => { clearTimeout(leave); leave = setTimeout(() => { if (box.matches(':hover')) return go(); if (box.classList.contains('zoom')) call('overlayHide'); }, 2200); };
+  const jump = h('select', { className: 'field', 'aria-label': 'Zoom level' }, [50, 75, 90, 100, 110, 125, 150, 175, 200, 300].map((p) => h('option', { value: p }, p + '%')));
+  if (![...jump.options].some((x) => +x.value === percent)) jump.append(h('option', { value: percent }, percent + '%'));
+  jump.value = percent; jump.onchange = () => call('zoom', { to: +jump.value });
+  box.replaceChildren(h('div', { className: 'line' }, h('button', { className: 'z', title: 'Smaller', onclick: z(-1) }, '−'), jump, h('button', { className: 'z', title: 'Bigger', onclick: z(1) }, '+'), h('button', { className: 'btn sm', onclick: z(0), disabled: percent === 100 }, 'Reset')));
+  go();
+}
+async function exts() {
+  box.className = 'panel';
+  const l = await call('extensions');
+  const open = (x) => () => call('newTab', `chrome-extension://${x.id}/${x.options}`);
+  box.replaceChildren(title('Extensions', h('button', { className: 'btn sm', onclick: () => call('newTab', 'https://chromewebstore.google.com/') }, 'Get more')),
+    ...(l.length ? l : []).map((x) => {
+      const on = h('input', { type: 'checkbox', className: 'switch', checked: x.on, 'aria-label': 'Turn on ' + x.name });
+      on.onchange = async () => { on.disabled = true; if (x.builtin) await call('save', { pipButton: on.checked }); else await call('extensionOn', x.id, on.checked); exts(); };
+      const pic = h('img', { className: 'fav', alt: '' }); pic.onerror = () => pic.replaceWith(icon('puzzle')); pic.src = x.icon || '';
+      return h('div', { className: 'ext' + (x.on ? '' : ' off') }, x.icon ? pic : icon('puzzle'), h('button', { className: 'nm', disabled: !x.on || !x.action || x.builtin, title: 'Open', onclick: () => call('extensionOpen', x.id) }, x.name),
+        x.on && x.action && !x.builtin && h('button', { className: 'eye' + (x.shown ? ' on' : ''), title: x.shown ? 'Hide from toolbar' : 'Show in toolbar', ariaPressed: String(x.shown), onclick: async () => { await call('extensionShow', x.id, !x.shown); exts(); } }, icon('star')),
+        !x.builtin && h('button', { className: 'eye', title: 'Remove', onclick: async (e) => { const b = e.currentTarget; if (!b.armed) { b.armed = true; b.classList.add('ask2'); b.textContent = 'Remove?'; setTimeout(() => { if (b.isConnected) { b.armed = false; b.classList.remove('ask2'); b.replaceChildren(icon('trash')); } }, 3000); return; } await call('extensionRemove', x.id); exts(); } }, icon('trash')),
+        x.on && x.options && h('button', { className: 'eye', title: 'Options', onclick: open(x) }, icon('gear')), on);
+    }), h('div', { className: 'acts' }, h('button', { className: 'btn sm', onclick: () => call('extensionAdd').then((r) => r && call('open', 'library/#extensions')).catch(() => call('open', 'library/#extensions')) }, 'Add from folder'), h('button', { className: 'btn sm', onclick: () => call('open', 'library/#extensions') }, 'Manage')));
+}
+async function mixer() {
+  box.className = 'panel';
+  const l = await call('mixer');
+  box.replaceChildren(title('Sound mixer', l.length > 1 && h('button', { className: 'btn sm', onclick: async () => { const quiet = l.some((t) => !t.muted); await Promise.all(l.map((t) => call('muteAny', t.id, quiet))); mixer(); } }, l.some((t) => !t.muted) ? 'Mute all' : 'Unmute all')),
+    ...(l.length ? l.map((t) => {
+      const pct = h('small', {}, Math.round(t.volume * 100) + '%'), r = h('input', { type: 'range', min: 0, max: 100, value: Math.round(t.volume * 100), 'aria-label': 'Volume of ' + t.title });
+      r.oninput = () => { pct.textContent = r.value + '%'; call('volume', t.id, r.value / 100); };
+      return h('div', { className: 'mix' }, h('button', { className: 'line nm', title: 'Go to tab', onclick: () => call('goTab', t.id) }, favicon(t.icon, hostOf(t.url) || t.title), h('span', {}, t.title)), h('div', { className: 'line' }, h('button', { className: 'eye on', title: t.muted ? 'Unmute' : 'Mute', onclick: async () => { await call('muteAny', t.id, !t.muted); mixer(); } }, icon(t.muted ? 'mute' : 'sound')), r, pct));
+    }) : [h('p', { className: 'none' }, 'Tabs that play sound show up here.')]));
+}
+async function site() {
+  box.className = 'panel';
+  const x = await call('siteHere'); if (!x) return call('overlayHide');
+  const s = x.site || {}, here = new URL(x.url), start = s.url || x.url, name = h('input', { className: 'field', maxLength: 60, value: s.name || (x.title || hostOf(x.url)).slice(0, 60) }), alias = h('input', { className: 'field', value: s.alias || '', placeholder: 'coolthing.com or cool/mail', spellcheck: false }), url = h('input', { className: 'field', value: start, spellcheck: false });
+  let scope = s.scope || 'site', sure = false; const note = h('p', { className: 'bad', role: 'status' }), what = h('small', { className: 'say' }), tick = (on, l) => { const e = h('input', { type: 'checkbox', className: 'check', checked: on }); return [e, h('label', { className: 'ck' }, e, l)]; };
+  const [comp, a] = tick(s.complete !== false, 'Finish it when I type'), [show, b] = tick(s.show !== false, 'Show my name in the address box'), [query, c] = tick(s.query !== false, 'Keep the part after ?'), [mute, d] = tick(!!s.mute, 'Always mute');
+  const zoom = choose([[0, 'Normal zoom'], ...[50, 75, 90, 110, 125, 150, 175, 200].map((p) => [p, p + '%'])], s.zoom || 0, null, 'Zoom');
+  const parts = here.pathname.split('/').filter(Boolean), sayIt = () => { const n = alias.value.trim() || 'your name'; let u; try { u = new URL(url.value); } catch { what.textContent = ''; return; } what.textContent = { site: `${n} opens this address, and ${n}/abc opens ${u.host}/abc`, path: `Only for pages under ${u.host}${u.pathname}. ${n}/abc opens what is inside`, page: `Only this exact page, nothing else on ${u.host}` }[scope]; c.hidden = !u.search; };
+  const seg = h('div', { className: 'seg', role: 'group' }, [['site', 'Whole site'], ['path', 'This part'], ['page', 'Just this page']].map(([k, l]) => h('button', { type: 'button', ariaPressed: String(k === scope), onclick: (e) => { scope = k; for (const y of seg.children) y.ariaPressed = String(y === e.target); if (!s.id) url.value = k === 'site' ? here.origin + '/' : k === 'path' ? here.origin + '/' + parts.slice(0, Math.max(1, parts.length - 1)).join('/') : x.url; sayIt(); } }, l)));
+  if (!s.id) url.value = here.origin + '/';
+  // Pick how much of the address after the / to keep.
+  const cut = parts.length > 0 && h('div', { className: 'chips' }, [here.origin + '/', ...parts.map((_p, i) => here.origin + '/' + parts.slice(0, i + 1).join('/'))].slice(0, 6).map((u, i) => h('button', { type: 'button', className: 'chip', title: u, onclick: () => { url.value = u; sayIt(); } }, i ? '/' + decodeURIComponent(parts[i - 1]).slice(0, 18) : here.host)));
+  for (const e of [alias, url]) e.oninput = () => { sure = false; note.textContent = ''; ok.textContent = 'Save'; sayIt(); };
+  const save = async () => { try { const r = await call('siteSave', { id: s.id, url: url.value, name: name.value, alias: alias.value, complete: comp.checked, scope, show: show.checked, query: query.checked, mute: mute.checked, zoom: zoom.value }, sure); if (r.ok) return call('overlayHide'); note.textContent = r.used; sure = true; ok.textContent = 'Use it anyway'; } catch (e) { note.textContent = why(e); } };
+  const ok = h('button', { className: 'btn main' }, 'Save'); sayIt();
+  box.replaceChildren(h('form', { className: 'form', onsubmit: (e) => { e.preventDefault(); save(); } }, title(s.id ? 'Remembered site' : 'Remember this site'), h('label', {}, 'Name', name), h('label', {}, 'What I want to type (optional)', alias), h('div', {}, h('b', { className: 'lb' }, 'Remember'), seg), h('label', {}, 'Opens', url), cut, what, h('div', { className: 'two' }, a, b, c, d), h('label', {}, 'Zoom here', zoom), note,
+    h('div', { className: 'acts' }, ok, s.id && h('button', { type: 'button', className: 'btn', onclick: async () => { await call('siteRemove', s.id); call('overlayHide'); } }, 'Forget'), h('button', { type: 'button', className: 'btn', onclick: () => call('open', 'settings/#sites') }, 'All sites'))));
+  name.select();
+}
+function tabcard(t) {
+  box.className = 'panel tip';
+  box.replaceChildren(h('b', {}, t.title || 'New tab'), t.url && h('small', {}, hostOf(t.url)), h('div', { className: 'ram' }, t.asleep ? 'Asleep, using no memory' : h('span', {}, h('strong', {}, t.mb + ' MB'), ' of memory' + (t.shared ? `, shared with ${t.shared} other tab${t.shared > 1 ? 's' : ''}` : ''))), t.frozen && h('small', {}, 'Paused until you come back'), t.blocked > 0 && h('small', {}, t.blocked + ' ads and trackers blocked'));
+}
+function engineBox() {
+  box.className = '';
+  box.replaceChildren(...[...S.builtInEngines, ...S.engines].map((e) => h('button', { className: 's', onclick: async () => { await call('save', { search: e.id }); call('overlayHide'); } }, icon(e.id === S.search ? 'check' : 'search'), h('span', { className: 'n' }, e.name))), h('button', { className: 's', onclick: () => call('open', 'settings/#search') }, icon('plus'), h('span', { className: 'n' }, 'Add your own')));
+}
+// ---- tools grid ----
+function toolsBox() {
+  box.className = 'panel'; const grid = h('div', { className: 'tiles' }, toolsNow().map(([id, name, ic, page]) => h('button', { className: 'tile', draggable: true, 'data-id': id, onclick: () => call('open', page) }, icon(ic), name)));
+  reorder(grid, '.tile', (l) => call('save', { toolOrder: l.map((e) => e.dataset.id) }));
+  box.replaceChildren(title('Tools', h('button', { className: 'btn sm', onclick: () => call('open', 'settings/#tools') }, 'Choose')), grid, h('div', { className: 'line' }, h('button', { className: 'btn sm', onclick: () => call('fileOpen') }, icon('folder'), 'Open a file'), h('button', { className: 'btn sm', onclick: () => call('act', 'shot') }, icon('cam'), 'Picture of page')));
+}
+function splitBox({ mode, n }) {
+  box.className = 'panel'; const m = [['row', 'Side by side'], ['col', 'Stacked'], ...(n > 2 ? [['grid', 'Grid'], ['main', 'One big']] : [])];
+  box.replaceChildren(title('Split screen'), h('div', { className: 'chips' }, m.map(([k, l]) => h('button', { className: 'chip', ariaPressed: String(k === mode), onclick: () => { call('splitMode', k); splitBox({ mode: k, n }); } }, l))), h('p', { className: 'say' }, 'Drag the line between pages to resize. Drag a tab into the page to add it.'), h('div', { className: 'acts' }, n < 4 && h('button', { className: 'btn sm main', onclick: () => call('splitAdd') }, 'Add a page'), h('button', { className: 'btn sm', onclick: () => call('split') }, 'Close split')));
+}
+// ---- command palette ----
+let palRun = 0;
+const COMMANDS = () => [...Object.entries(S.actions).filter(([k]) => k !== 'palette').map(([k, a]) => [a.label, () => call('act', k), 'dots', nice(a.keys)]), ...toolsNow().map(([, name, ic, page]) => [name, () => call('open', page), ic, 'Tool']), ['Themes', () => call('open', 'themes/'), 'palette'], ['Passwords', () => call('open', 'library/#passwords'), 'key'], ['Bookmarks', () => call('open', 'library/#bookmarks'), 'star'], ['Cookies', () => call('open', 'library/#cookies'), 'cookie'], ['Permissions', () => call('open', 'library/#permissions'), 'shield'], ['Manage extensions', () => call('open', 'library/#extensions'), 'puzzle'], ['Import from another browser', () => call('open', 'import/'), 'box'], ['Torrents', () => call('open', 'torrent/'), 'down'], ['Tor window', () => call('newWindow', 'tor'), 'onion'], ['Sleep other tabs', () => call('sleepAll'), 'moon'],
+  ...[['bookmarksBar', 'Bookmarks bar'], ['compact', 'Compact look'], ['fingerprint', 'Disguise my fingerprint'], ['autoPip', 'Pop out video when I switch tabs'], ['downloadAsk', 'Ask where to save'], ['animations', 'Animations'], ['tabIconsOnly', 'Tabs show icons only']].map(([k, l]) => [`${l}: turn ${S[k] ? 'off' : 'on'}`, () => call('save', { [k]: !S[k] }), 'gear']), [`Tabs: move to the ${S.tabs === 'top' ? 'side' : 'top'}`, () => call('save', { tabs: S.tabs === 'top' ? 'side' : 'top' }), 'tab'],
+  ...[['look', 'Look'], ['toolbar', 'Toolbar'], ['newtab', 'New tab'], ['tabs', 'Tabs'], ['keys', 'Shortcuts'], ['search', 'Search'], ['sites', 'Remembered sites'], ['web', 'Websites'], ['privacy', 'Privacy'], ['downloads', 'Downloads'], ['calendar', 'Calendar'], ['tools', 'Tools'], ['video', 'Video'], ['ai', 'AI (MCP)'], ['backup', 'Backup'], ['about', 'This PC and updates']].map(([k, l]) => ['Settings: ' + l, () => call('open', 'settings/#' + k), 'gear'])];
+const nice = (k) => (k || '').split('+').map((x) => x[0] ? x[0].toUpperCase() + x.slice(1) : '+').join('+').replace('Arrowleft', '←').replace('Arrowright', '→');
+function paletteBox() {
+  box.className = 'panel pal'; const inp = h('input', { className: 'field', type: 'text', placeholder: 'Search tabs, history, notes, settings and commands', 'aria-label': 'Command palette', spellcheck: false }), out = h('div', { role: 'listbox' }); let rows = [], at = 0;
+  const go = (r) => { if (!r) return; if (r.run) { call('overlayHide'); r.run(); } else call('paletteGo', r); }, mark = () => { [...out.children].forEach((e, i) => { e.classList.toggle('on', i === at); if (i === at) e.scrollIntoView({ block: 'nearest' }); }); };
+  const draw = async () => { const me = ++palRun, q = inp.value.trim().toLowerCase(), hits = await call('palette', q); if (me !== palRun) return; const words = q.split(/\s+/).filter(Boolean), cmds = COMMANDS().filter(([l]) => words.every((w) => l.toLowerCase().includes(w))).sort((a, b) => (b[0].toLowerCase().startsWith(q) ? 1 : 0) - (a[0].toLowerCase().startsWith(q) ? 1 : 0)).slice(0, q ? 7 : 9).map(([label, run, ic, note]) => ({ title: label, run, ic, note }));
+    const strong = cmds.length && cmds[0].title.toLowerCase().startsWith(q) && q; rows = strong ? [...cmds, ...hits] : [...hits, ...cmds]; if (!q) rows = [...hits, ...cmds]; at = 0; out.replaceChildren(...rows.map((r) => h('button', { className: 's', role: 'option', tabIndex: -1, onclick: () => go(r) }, r.icon ? favicon(r.icon, r.title) : icon(r.ic || { tab: 'tab', go: 'window', page: 'note', file: 'down' }[r.kind]), h('span', { className: 'n' }, r.title), h('span', { className: 'u' }, r.note || '')))); mark(); fit(); };
+  inp.oninput = draw; inp.onkeydown = (e) => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); at = (at + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % Math.max(1, rows.length); mark(); } if (e.key === 'Enter') go(rows[at]); };
+  box.replaceChildren(inp, out); draw(); setTimeout(() => inp.focus(), 30);
+}
+// ---- a reminder went off ----
+let rings = [];
+function ringBox(r) {
+  box.className = 'panel'; rings = [r, ...rings.filter((x) => x.title !== r.title)].slice(0, 5); clearTimeout(ringBox.t);
+  const draw = () => { if (!rings.length) return call('overlayHide'); box.replaceChildren(...rings.map((x) => { const end = () => { rings = rings.filter((y) => y !== x); draw(); }, z = (m) => async () => { await call('plan', 'snooze', { title: x.title, body: x.body, minutes: m }); end(); };
+    return h('div', { className: 'ringing' }, h('div', { className: 'line' }, icon('bell'), h('b', {}, x.title)), x.body && h('p', {}, x.body), h('div', { className: 'chips' }, h('button', { className: 'chip', ariaPressed: 'true', onclick: end }, 'Done'), [...new Set([5, S.snooze, 60])].sort((a, b) => a - b).map((m) => h('button', { className: 'chip', onclick: z(m) }, m >= 60 ? 'In ' + m / 60 + ' h' : 'In ' + m + ' min')), h('button', { className: 'chip', onclick: z(1440) }, 'Tomorrow'))); })); fit(); };
+  draw(); if (!r.stay) ringBox.t = setTimeout(() => { if (box.querySelector('.ringing') && !box.matches(':hover')) { rings = []; call('overlayHide'); } }, 20000);
+}
+function sayBox({ text }) {
+  box.className = 'panel'; const u = new SpeechSynthesisUtterance(text), v = speechSynthesis.getVoices().find((x) => x.name === S.reader.voice); if (v) u.voice = v; u.rate = S.reader.speed; const p = h('button', { className: 'btn sm main', onclick: () => { if (speechSynthesis.paused) { speechSynthesis.resume(); p.textContent = 'Pause'; } else { speechSynthesis.pause(); p.textContent = 'Go on'; } } }, 'Pause');
+  u.onend = () => call('overlayHide'); speechSynthesis.cancel(); speechSynthesis.speak(u); stopLive = () => speechSynthesis.cancel(); box.replaceChildren(title('Reading aloud'), h('p', { className: 'say' }, text.slice(0, 160) + (text.length > 160 ? '…' : '')), h('div', { className: 'acts' }, p, h('button', { className: 'btn sm', onclick: () => call('overlayHide') }, 'Stop')));
+}
+browser553.on('overlay-off', () => { stopLive(); stopLive = () => {}; });
+const timeBox = () => { box.className = 'panel'; const root = h('div'); box.replaceChildren(root); stopLive = TimeUI(root, true); };
+// ---- cookies of this site ----
+async function cookiesBox() {
+  box.className = 'panel ck1'; let r; try { r = await call('siteCookies'); } catch (e) { box.replaceChildren(title('Cookies'), h('p', {}, why(e))); return; }
+  const note = h('p', { className: 'bad', role: 'status' }), list = h('div', { className: 'cks' }), q = h('input', { className: 'field', placeholder: 'Search', 'aria-label': 'Search cookies', oninput: () => draw() });
+  const form = (c, old) => {
+    const name = h('input', { className: 'field', value: c.name, placeholder: 'Name', spellcheck: false }), value = h('textarea', { className: 'field', value: c.value, placeholder: 'Value', rows: 2, spellcheck: false }), days = h('input', { type: 'datetime-local', className: 'field', title: 'Empty: until the browser closes', value: c.expirationDate ? new Date(c.expirationDate * 1000 - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '' });
+    const tick = (k, l) => { const e = h('input', { type: 'checkbox', className: 'check', checked: !!c[k] }); e.k = k; return h('label', { className: 'ck' }, e, l); }, t1 = tick('secure', 'Secure only'), t2 = tick('httpOnly', 'Hidden from scripts');
+    const share = choose([['lax', 'Normal'], ['strict', 'This site only'], ['no_restriction', 'All sites'], ['unspecified', 'Not set']], c.sameSite || 'lax', null, 'Sharing');
+    return h('form', { className: 'form ckf', onsubmit: async (e) => { e.preventDefault(); try { await call('siteCookieSave', { ...c, name: name.value.trim(), value: value.value, expirationDate: days.value ? new Date(days.value) / 1000 : undefined, secure: t1.firstChild.checked, httpOnly: t2.firstChild.checked, sameSite: share.value }, old); cookiesBox(); } catch (x) { note.textContent = why(x); } } }, name, value, h('label', { className: 'say' }, 'Ends'), days, h('div', { className: 'line' }, t1, t2), share, h('div', { className: 'line' }, h('button', { className: 'btn sm main' }, old ? 'Save' : 'Add'), h('button', { type: 'button', className: 'btn sm', onclick: () => draw() }, 'Cancel')));
+  };
+  const draw = (open) => { const f = q.value.toLowerCase(), l = r.list.filter((c) => (c.name + c.value + c.domain).toLowerCase().includes(f)); list.replaceChildren(...(open === 'new' ? [form({ name: '', value: '', secure: true }, null)] : []), ...l.flatMap((c) => [h('div', { className: 'ckr' }, h('button', { className: 'ckn', title: 'Edit', onclick: () => draw(open === c ? null : c) }, h('b', {}, c.name || '(no name)'), h('small', {}, c.value || '(empty)')), h('button', { className: 'ic1', title: 'Copy value', onclick: () => call('copy', c.value) }, icon('copy')), h('button', { className: 'ic1', title: 'Delete', onclick: async () => { await call('siteCookieRemove', c); r.list.splice(r.list.indexOf(c), 1); draw(); } }, icon('trash'))), ...(open === c ? [form(c, c)] : [])]), ...(!l.length && open !== 'new' ? [h('p', { className: 'say' }, f ? 'Nothing matches.' : r.rule === 'block' ? 'This site may not make cookies.' : 'This site has no cookies.')] : [])); head.textContent = `Cookies of ${r.host} (${r.list.length})`; fit(); };
+  const seg = h('div', { className: 'seg', role: 'group' }, [['keep', 'Keep'], ['close', 'Delete when I close'], ['block', 'Never allow']].map(([k, l]) => h('button', { type: 'button', ariaPressed: String(r.rule === k), disabled: r.isPrivate && k !== 'block', onclick: async () => { await call('siteCookieRule', k); cookiesBox(); } }, l)));
+  const bar = title(''), head = bar.firstChild, wipe = h('button', { className: 'btn sm', onclick: async () => { if (wipe.dataset.sure) { await call('siteCookieRemove'); return cookiesBox(); } wipe.dataset.sure = 1; wipe.textContent = 'Sign out here and delete?'; } }, 'Delete all');
+  box.replaceChildren(bar, seg, note, r.list.length > 6 && q, list, h('div', { className: 'line' }, h('button', { className: 'btn sm main', onclick: () => draw('new') }, icon('plus'), 'New cookie'), r.list.length && wipe, h('button', { className: 'btn sm', onclick: () => call('open', 'library/#cookies') }, 'All sites'))); for (const n of [...box.childNodes, ...box.lastChild.childNodes]) if (n.nodeType === 3 && /^(0|false)$/.test(n.data)) n.remove(); draw(); fit();
+}
+// ---- a website asks for a file ----
+function uploadBox({ host, multiple, accept, recent }) {
+  box.className = 'panel up'; const got = [], bad = h('p', { className: 'bad', role: 'status' }), list = h('div', { className: 'ups' }), send = h('button', { className: 'btn main', onclick: () => call('uploadSend', got.map((f) => f.id)) });
+  const size = (n) => (n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'), pic = (f) => (f.thumb ? h('img', { src: f.thumb, alt: '' }) : icon('file'));
+  const draw = () => { list.replaceChildren(...got.map((f) => h('div', { className: 'upf' }, pic(f), h('span', { dir: 'auto' }, f.name), h('small', {}, size(f.size) + (f.fits ? '' : ', the site asked for another kind')), h('button', { className: 'ic1', title: 'Remove', onclick: () => { got.splice(got.indexOf(f), 1); draw(); } }, icon('x'))))); send.hidden = !got.length; send.textContent = got.length > 1 ? `Add ${got.length} files` : 'Add this file'; };
+  const take = async (jobs) => { bad.textContent = ''; for (const j of jobs) try { const f = await j(); if (!multiple) got.length = 0; got.push(f); draw(); if (!multiple && f.fits) return call('uploadSend', [f.id]); } catch (e) { bad.textContent = why(e); } };
+  const files = (l) => [...l].map((f) => async () => { const p = browser553.pathOf(f); return p ? call('uploadPath', p) : call('uploadBytes', f.name === 'image.png' ? 'pasted ' + new Date().toTimeString().slice(0, 8).replace(/:/g, '-') + '.png' : f.name, f.type, new Uint8Array(await f.arrayBuffer())); });
+  const zone = h('div', { className: 'upz', tabIndex: 0 }, icon('upload'), h('b', {}, multiple ? 'Drop files here' : 'Drop a file here'), h('span', {}, 'or press Ctrl+V. Win+V shows everything you copied.'));
+  box.onpaste = (e) => { e.preventDefault(); const l = files(e.clipboardData.files), t = e.clipboardData.getData('text/plain'); if (l.length) return take(l); if (t && (!accept || /text|\.txt|\.md|\*\/\*/.test(accept))) return take([() => call('uploadBytes', 'pasted.txt', 'text/plain', new TextEncoder().encode(t))]); bad.textContent = t ? 'That is text, and the site wants a file.' : 'There is no file on the clipboard.'; };
+  box.ondragover = (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; zone.classList.add('over'); }; box.ondragleave = (e) => { if (!box.contains(e.relatedTarget)) zone.classList.remove('over'); }; box.ondrop = (e) => { e.preventDefault(); zone.classList.remove('over'); take(files(e.dataTransfer.files)); };
+  box.replaceChildren(title((host || 'This page') + ' wants ' + (multiple ? 'files' : 'a file'), h('button', { className: 'ic1', title: 'Cancel', onclick: () => call('uploadCancel') }, icon('x'))), zone, bad, list, !!recent.length && h('div', {}, h('small', {}, 'Recent downloads'), h('div', { className: 'rec' }, recent.map((f) => h('button', { className: 'rc', title: f.name, onclick: () => take([async () => f]) }, pic(f), h('span', { dir: 'auto' }, f.name))))), h('div', { className: 'line end' }, h('button', { className: 'btn', onclick: () => call('uploadNormal').catch((e) => { bad.textContent = why(e); }) }, icon('folder'), 'Ask for file'), send));
+  draw(); zone.focus(); setTimeout(() => zone.focus(), 120);
+}
+const SHOW = { upload: uploadBox, cookies: cookiesBox, panel, suggest, zoom: zoomBox, exts, mixer, site, tabcard, engine: engineBox, time: timeBox, tools: toolsBox, split: splitBox, palette: paletteBox, ring: ringBox, say: sayBox };
+browser553.on('show', async ({ kind, data }) => { stopLive(); stopLive = () => {}; clearTimeout(leave); await ready; await SHOW[kind](data || {}); requestAnimationFrame(fit); setTimeout(fit, 60); });
+addEventListener('keydown', (e) => { if (e.key === 'Escape') call('overlayHide'); });
+addEventListener('settings', () => { const s = $('#night'); if (s) s.checked = S.nightNow; });
