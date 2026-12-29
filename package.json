@@ -1,7 +1,7 @@
 {
   "name": "browser553",
   "productName": "Browser553",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "A soft, fast, themeable browser",
   "main": "src/main.js",
   "private": true,

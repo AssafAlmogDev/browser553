@@ -166,6 +166,8 @@ ctx.windowClosed = (w) => {
   if (w.tor && ctx.torSes && ![...ctx.windows].some((x) => x.tor)) { ctx.torSes.clearStorageData(); ctx.torSes.clearCache(); }
   // Closing the last private window or tab forgets everything it did.
   ctx.tidyPrivate();
+  // The small AI window belongs to the browser, so it doesn't stay behind alone.
+  if (!ctx.windows.size && ctx.aiWin) ctx.aiWin.close();
 };
 ctx.tidyPrivate = () => { if (ctx.privSes && ![...ctx.windows].some((x) => (x.isPrivate && !x.tor) || x.tabs.some((t) => t.priv))) { ctx.privSes.clearStorageData(); ctx.privSes.clearCache(); } };
 ctx.saveSession = (now) => {

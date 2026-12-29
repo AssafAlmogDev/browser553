@@ -68,8 +68,8 @@ class Llm {
   async scan(whole) {
     const src = [], add = (o) => src.push(o);
     const ollama = (async () => {
-      try { const l = (await this.get(this.ollamaAt + '/api/tags')).models || []; add({ id: 'ollama', name: 'Ollama', kind: 'ollama', url: this.ollamaAt, on: true, models: l.filter((m) => !/embed/i.test(m.name)).map((m) => ({ id: m.name, name: m.name, size: m.size })) }); }
-      catch { if (this.ollamaExe()) add({ id: 'ollama', name: 'Ollama', kind: 'ollama', url: this.ollamaAt, on: false, start: true, models: (await this.ollamaDisk()).map((m) => ({ ...m, name: m.id })) }); }
+      try { const l = (await this.get(this.ollamaAt + '/api/tags')).models || []; add({ id: 'ollama', name: 'Ollama', kind: 'ollama', url: this.ollamaAt, on: true, models: l.filter((m) => !/embed/i.test(m.name)).map((m) => ({ id: m.name, name: m.name, size: m.size, tiny: tiny(m.name) })) }); }
+      catch { if (this.ollamaExe()) add({ id: 'ollama', name: 'Ollama', kind: 'ollama', url: this.ollamaAt, on: false, start: true, models: (await this.ollamaDisk()).map((m) => ({ ...m, name: m.id, tiny: tiny(m.id) })) }); }
     })();
     const more = this.s.aiServers.filter(nearby).map((u) => [new URL(u).host, null, u.replace(/\/+$/, '').replace(/\/v1$/, '')]);
     const apps = (this.testApps || [...APPS, ...more]).map(async ([name, port, url]) => {
@@ -77,7 +77,7 @@ class Llm {
       try { const l = (await this.get(at + '/v1/models')).data; if (!Array.isArray(l)) return; add({ id: at, name, kind: 'openai', url: at, on: true, models: l.filter((m) => !/embed/i.test(m.id)).map((m) => ({ id: String(m.id), name: niceName(String(m.id)) })) }); }
       catch { if (name === 'LM Studio' && this.lmsExe()) add({ id: at, name, kind: 'openai', url: at, on: false, start: true, models: [] }); }
     });
-    const files = this.files(whole); await Promise.all([ollama, ...apps]); const f = await files;
+    const files = this.files(whole); await Promise.all([ollama, ...apps]); const f = await files; const card = (await this.hardware().catch(() => null))?.gpu?.memory || 0; for (const x of src) for (const m of x.models) if (m.size && m.size > Math.max(card * 1.6, 3e9)) m.slow = true;
     if (f.length) add({ id: 'file', name: 'Model files', kind: 'file', on: true, models: f });
     const order = ['ollama', 'openai', 'file']; src.sort((a, b) => b.on - a.on || order.indexOf(a.kind) - order.indexOf(b.kind)); return (this.found = src);
   }
@@ -94,8 +94,10 @@ class Llm {
     return [...out.values()].sort((a, b) => a.name.localeCompare(b.name));
   }
   // Starts an AI app that is installed but not running, without opening its window.
-  async start(id) {
-    if (id === 'ollama') { const exe = this.ollamaExe(); if (!exe) throw new Error('Ollama isn’t installed.'); this.ollama = spawn(exe, ['serve'], { windowsHide: true, stdio: 'ignore' }); this.ollama.on('error', () => {}); }
+  // Typing and sending may both ask for it: only one is ever started, or the first would be lost and stay behind.
+  start(id) { this.starting = this.starting || new Map(); if (!this.starting.has(id)) this.starting.set(id, this.startNow(id).finally(() => this.starting.delete(id))); return this.starting.get(id); }
+  async startNow(id) {
+    if (id === 'ollama') { const exe = this.ollamaExe(); if (!exe) throw new Error('Ollama isn’t installed.'); if (!this.ollama || this.ollama.exitCode !== null || this.ollama.signalCode) { this.ollama = spawn(exe, ['serve'], { windowsHide: true, stdio: 'ignore' }); this.ollama.on('error', () => {}); } }
     else { const exe = this.lmsExe(); if (!exe) throw new Error('Start that app yourself, then search again.'); await run(exe, ['server', 'start'], 60000); }
     for (let i = 0; i < 40; i++) { await new Promise((r) => setTimeout(r, 500)); const s = (await this.scan()).find((x) => x.id === id); if (s?.on) return this.found; }
     throw new Error('It didn’t start. Open the app yourself, then search again.');
@@ -131,7 +133,8 @@ class Llm {
     if (!fs.existsSync(this.exe)) throw new Error('The engine is missing a file. Try again.'); return this.exe;
   }
   // Loads a model file. The engine measures the free graphics memory and puts as much there as fits.
-  async load(file, tell = () => {}) {
+  load(file, tell) { const k = file + this.noGpu; if (this.loading?.k === k) return this.loading.p; const l = this.loading = { k, p: this.loadNow(file, tell).finally(() => { if (this.loading === l) this.loading = null; }) }; return l.p; }
+  async loadNow(file, tell = () => {}) {
     const want = JSON.stringify([file, this.s.aiContext, this.s.aiGpu && !this.noGpu]); if (this.server?.want === want && this.server.proc.exitCode === null) { await this.server.ready; return this.server; }
     if (!fs.existsSync(file)) throw new Error('That model file is gone.'); const head = Buffer.alloc(4), f = await fs.promises.open(file); await f.read(head, 0, 4, 0); await f.close(); if (head.toString() !== 'GGUF') throw new Error('That isn’t a GGUF model file.');
     const exe = await this.engine(), hw = await this.hardware(), v = hw.gpu?.memory || 0; this.unload(); tell('Loading ' + niceName(file)); const port = await freePort(), key = crypto.randomBytes(24).toString('hex');
@@ -143,20 +146,20 @@ class Llm {
     const g = /offloaded (\d+)\/(\d+) layers/.exec(sv.log); sv.gpu = g ? { on: +g[1], of: +g[2] } : null; return sv;
   }
   unload() { const p = this.server?.proc; this.server = null; if (p && p.exitCode === null) p.kill(); }
-  stop() { this.scanStop = true; for (const j of this.jobs.values()) j.stop.abort(); this.unload(); if (this.ollama && this.ollama.exitCode === null) { try { execFile(sys('taskkill.exe'), ['/pid', String(this.ollama.pid), '/t', '/f'], { windowsHide: true }, () => {}); } catch {} } }
+  stop() { this.scanStop = true; for (const j of this.jobs.values()) j.stop.abort(); this.unload(); if (this.ollama && this.ollama.exitCode === null) { try { require('child_process').spawnSync(sys('taskkill.exe'), ['/pid', String(this.ollama.pid), '/t', '/f'], { windowsHide: true, timeout: 4000 }); } catch {} } } // waits, or Ollama's own engine would stay behind and keep the memory
   // ---- talking to a model ----
   // pick: { source, model }. Returns { text, calls } and streams through on(kind, piece).
   async chat(pick, messages, tools, { signal, on = () => {}, think = false, limit = 0 } = {}) {
     if (!pick?.model) throw new Error('Choose an AI model first.');
     if (pick.source === 'file') {
-      const go = async () => { const sv = await this.load(pick.model, (t) => on('state', t)); clearTimeout(this.rest); try { return await this.withTools(pick, messages, tools, (m, t) => this.openai(sv.url, 'local', m, t, { signal, on, key: sv.key, think, limit, own: true })); } finally { this.rest = setTimeout(() => this.unload(), 20 * 60000); this.rest.unref?.(); } };
+      const go = async () => { const sv = await this.load(pick.model, (t) => on('state', t)); clearTimeout(this.rest); try { return await this.withTools(pick, messages, tools, (m, t) => this.openai(sv.url, 'local', m, t, { signal, on, key: sv.key, think, limit, own: true, told: tools })); } finally { this.rest = setTimeout(() => this.unload(), 20 * 60000); this.rest.unref?.(); } };
       try { return await go(); } catch (e) {
         // The graphics driver gave up. Go on with the processor: slower, but it works.
         const sv = this.server; await new Promise((r) => setTimeout(r, 300)); if (signal?.aborted || this.noGpu || !this.s.aiGpu || !sv || (sv.proc.exitCode === null && !/device lost|DeviceLost/i.test(sv.log))) throw e; this.noGpu = true; this.unload(); on('state', 'The graphics card stopped answering, so the processor takes over'); return go();
       }
     }
     let src = (this.found || (await this.scan())).find((x) => x.id === pick.source); if (!src?.on) { await this.scan(); src = this.found.find((x) => x.id === pick.source); if (src?.start && !src.on) { on('state', 'Starting ' + src.name); await this.start(src.id); src = this.found.find((x) => x.id === pick.source); } } if (!src?.on) throw new Error('That AI app isn’t running.');
-    return this.withTools(pick, messages, tools, (m, t) => (src.kind === 'ollama' ? this.native(src.url, pick.model, m, t, { signal, on, think, limit }) : this.openai(src.url, pick.model, m, t, { signal, on, think, limit })));
+    return this.withTools(pick, messages, tools, (m, t) => (src.kind === 'ollama' ? this.native(src.url, pick.model, m, t, { signal, on, think, limit, told: tools }) : this.openai(src.url, pick.model, m, t, { signal, on, think, limit, told: tools })));
   }
   // Models that weren't made for tools get them explained in words instead.
   async withTools(pick, messages, tools, go) {
@@ -170,32 +173,65 @@ class Llm {
     const r = await fetch(url, { method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json', ...(key ? { Authorization: 'Bearer ' + key } : {}) }, body: JSON.stringify(body), signal }).catch((e) => { if (signal?.aborted) throw e; throw new Error('The AI model stopped answering.'); });
     if (!r.ok) { const t = await r.text(); let m = t; try { const j = JSON.parse(t); m = j.error?.message || j.error || t; } catch {} m = String(m).slice(0, 300); throw new Error(/context|exceed.*(size|length)/i.test(m) ? 'This chat got too long for the model. Start a new chat, or choose a longer memory in the AI settings.' : m || 'The AI model answered ' + r.status); } return r;
   }
-  async native(url, model, messages, tools, { signal, on, think, limit }) {
+  async native(url, model, messages, tools, { signal, on, think, limit, told }) {
     if (!this.can.has(model)) this.can.set(model, (await this.get(url + '/api/show', 8000, { method: 'POST', body: JSON.stringify({ model }) }).catch(() => ({}))).capabilities || []); const can = this.can.get(model);
     if (tools && can.length && !can.includes('tools')) throw new Error('no tool support');
     const msgs = messages.map((m) => ({ role: m.role, content: m.content || '', ...(m.name ? { tool_name: m.name } : {}), ...(m.tool_calls ? { tool_calls: m.tool_calls.map((c) => ({ function: { name: c.function.name, arguments: safe(c.function.arguments) } })) } : {}) }));
-    const r = await this.post(url + '/api/chat', { model, messages: msgs, ...(tools ? { tools } : {}), ...(can.includes('thinking') ? { think } : {}), stream: true, keep_alive: '10m', options: { num_ctx: this.s.aiContext, ...(limit ? { num_predict: limit } : {}), temperature: this.s.aiTemp, ...(this.s.aiGpu ? {} : { num_gpu: 0 }) } }, signal);
-    const out = reader(on), calls = []; await lines(r.body, (l) => { const j = JSON.parse(l); if (j.error) throw new Error(j.error); const m = j.message || {}; if (m.thinking) on('think', m.thinking); if (m.content) out.push(m.content); for (const c of m.tool_calls || []) calls.push({ name: c.function.name, args: c.function.arguments || {} }); if (j.done && j.eval_count) on('speed', j.eval_count / (j.eval_duration / 1e9)); });
+    // Ollama is careful and may leave most of a model off the graphics card. When all of it fits, ask for all of it: about twice as fast.
+    const size = this.found?.find((x) => x.id === 'ollama')?.models.find((m) => m.id === model)?.size || 0, card = (await this.hardware().catch(() => null))?.gpu?.memory || 0, all = this.s.aiGpu && size && size + 4.5e8 < card && !this.tight?.has(model);
+    const ask = (all) => this.post(url + '/api/chat', { model, messages: msgs, ...(tools ? { tools } : {}), ...(can.includes('thinking') ? { think } : {}), stream: true, keep_alive: '10m', options: { num_ctx: this.s.aiContext, ...(limit ? { num_predict: limit } : {}), temperature: tiny(model) && tools?.length ? Math.min(this.s.aiTemp, 0.2) : this.s.aiTemp, ...(!this.s.aiGpu ? { num_gpu: 0 } : all ? { num_gpu: 99 } : {}) } }, signal);
+    const r = await ask(all).catch((e) => { if (!all || signal?.aborted || /too long for the model/.test(e.message)) throw e; (this.tight = this.tight || new Set()).add(model); return ask(false); });
+    const out = reader(on, tools || told), calls = []; await lines(r.body, (l) => { const j = JSON.parse(l); if (j.error) throw new Error(j.error); const m = j.message || {}; if (m.thinking) on('think', m.thinking); const full = m.content && out.push(m.content); for (const c of m.tool_calls || []) calls.push({ name: c.function.name, args: c.function.arguments || {} }); if (full) return true; if (j.done && j.eval_count) on('speed', j.eval_count / (j.eval_duration / 1e9)); });
     return out.end(calls);
   }
-  async openai(url, model, messages, tools, { signal, on, key, think, own, limit }) {
+  async openai(url, model, messages, tools, { signal, on, key, think, own, limit, told }) {
     const r = await this.post(url + '/v1/chat/completions', { model, messages, ...(tools ? { tools } : {}), stream: true, ...(limit ? { max_tokens: limit } : {}), temperature: this.s.aiTemp, ...(own ? { chat_template_kwargs: { enable_thinking: think }, cache_prompt: true } : {}) }, signal, key);
-    const out = reader(on), part = []; await lines(r.body, (l) => {
+    const out = reader(on, tools || told), part = []; await lines(r.body, (l) => {
       if (!l.startsWith('data:')) return; l = l.slice(5).trim(); if (l === '[DONE]') return; const j = JSON.parse(l); if (j.error) throw new Error(j.error.message || String(j.error)); if (j.timings?.predicted_per_second) on('speed', j.timings.predicted_per_second); const d = j.choices?.[0]?.delta; if (!d) return;
-      if (d.reasoning_content || d.reasoning) on('think', d.reasoning_content || d.reasoning); if (d.content) out.push(d.content); for (const c of d.tool_calls || []) { const p = (part[c.index || 0] = part[c.index || 0] || { name: '', args: '' }); if (c.function?.name) p.name += c.function.name; if (c.function?.arguments) p.args += c.function.arguments; }
+      if (d.reasoning_content || d.reasoning) on('think', d.reasoning_content || d.reasoning); const full = d.content && out.push(d.content); for (const c of d.tool_calls || []) { const p = (part[c.index || 0] = part[c.index || 0] || { name: '', args: '' }); if (c.function?.name) p.name += c.function.name; if (c.function?.arguments) p.args += c.function.arguments; } if (full) return true;
     }); return out.end(part.filter(Boolean).map((c) => ({ name: c.name, args: safe(c.args), bad: !valid(c.args) })));
   }
 }
 const valid = (s) => { try { JSON.parse(s || '{}'); return true; } catch { return false; } };
 const safe = (s) => { if (s && typeof s === 'object') return s; try { const v = JSON.parse(s || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; } };
-async function lines(body, fn) { const d = new TextDecoder(); let rest = ''; for await (const c of body) { rest += d.decode(c, { stream: true }); let i; while ((i = rest.indexOf('\n')) >= 0) { const l = rest.slice(0, i).trim(); rest = rest.slice(i + 1); if (l) fn(l); } } if (rest.trim()) fn(rest.trim()); }
-// Splits what a model writes into words for you, private thinking, and tool calls written as text.
-function reader(on) {
-  let all = '', at = 0, mode = 'text'; const TAGS = ['<think>', '</think>', '<tool_call>', '</tool_call>'], raw = []; let text = '';
-  const give = (s) => { if (!s) return; if (mode === 'text') { text += s; on('text', s); } else if (mode === 'think') on('think', s); else raw[raw.length - 1] += s; };
+async function lines(body, fn) { const d = new TextDecoder(); let rest = ''; for await (const c of body) { rest += d.decode(c, { stream: true }); let i; while ((i = rest.indexOf('\n')) >= 0) { const l = rest.slice(0, i).trim(); rest = rest.slice(i + 1); if (l && fn(l) === true) return; } } if (rest.trim()) fn(rest.trim()); }
+// Finds the action in an object a model wrote as plain text. Models write these in many ways.
+function asCall(v, known) {
+  if (Array.isArray(v)) v = v[0]; if (!v || typeof v !== 'object') return null; const f = v.function && typeof v.function === 'object' ? v.function : v, name = f.name || f.tool || f.tool_name || f.action || (typeof v.function === 'string' ? v.function : null), args = f.arguments ?? f.parameters ?? f.args ?? f.input;
+  if (typeof name !== 'string' || !(known.has(name) || (v.type === 'function' && args !== undefined))) return null; return { name, args: safe(args) };
+}
+// An action with broken quotes or brackets: takes the tool and the pieces that can still be read. The tool checks what is missing.
+function mend(s, tools) {
+  const names = tools.map((t) => t.function.name), name = (s.match(/\w+/g) || []).find((x) => names.includes(x)); if (!name) return null; const p = tools.find((t) => t.function.name === name).function.parameters?.properties || {}, args = {};
+  for (const k of Object.keys(p)) { const m = new RegExp(`["'\\s]${k}["'\\s]*:\\s*(\\[[^\\]]*\\]|["'\\s]*[^"{}]+)`).exec(s); if (m) args[k] = m[1].replace(/^["'\s]+|["'\s,]+$/g, ''); } return { name, args };
+}
+// Where an object that starts here ends, or -1 when it isn't finished.
+function closes(s, at) { let deep = 0, str = false; for (let i = at; i < s.length; i++) { const c = s[i]; if (str) { if (c === '\\') i++; else if (c === '"') str = false; } else if (c === '"') str = true; else if (c === '{' || c === '[') deep++; else if ((c === '}' || c === ']') && !--deep) return i + 1; } return -1; }
+const KEYS = 'type|name|function|tool|tool_name|action|arguments|parameters', HEAD = new RegExp(`^\\{\\s*"(${KEYS})"\\s*:`), HALF = /^\{\s*("(\w{0,10}("\s*)?)?)?$/;
+// Splits what a model writes into words for you, private thinking, and actions written as text.
+function reader(on, tools) {
+  const known = new Set((tools || []).map((t) => t.function.name)); let all = '', at = 0, mode = 'text', wait = '', full = false; const TAGS = ['<think>', '</think>', '<tool_call>', '</tool_call>'], raw = [], found = []; let text = '';
+  const say = (s) => { if (s) { text += s; on('text', s); } };
+  // Holds back anything that may turn out to be an action, and stops at the first one: the next step has to wait for its result.
+  const words = (s, end) => {
+    if (full) return; wait += s; if (!known.size) { say(wait); wait = ''; return; }
+    for (let from = 0; ;) {
+      const p = wait.indexOf('{', from); if (p < 0) break; const o = wait.slice(p); if (!HEAD.test(o)) { if (HALF.test(o) && !end) { const f = wait.slice(0, p).match(/\n?\s*(```\w*\s*|<\|\w*\|>\s*|\[\s*)?$/); say(wait.slice(0, p - f[0].length)); wait = f[0] + o; return; } from = p + 1; continue; }
+      const lead = wait.slice(0, p).match(/\n?\s*(```\w*\s*|<\|\w*\|>\s*|\[\s*)?$/)[0], stop = closes(wait, p); let v = null;
+      if (stop < 0 && !end) { say(wait.slice(0, p - lead.length)); wait = lead + o; on('state', 'Choosing the next step'); return; }
+      const body = stop < 0 ? o.trim() : wait.slice(p, stop); for (const tail of stop < 0 ? ['', '}', '}}', '}}}', '"}', '"}}', '"}}}'] : ['']) try { v = asCall(JSON.parse(body + tail), known); if (v) break; } catch {}
+      if (!v && /^\{\s*"(type"\s*:\s*"function|function"|tool)|"(arguments|parameters)"/.test(body)) v = mend(body, tools); if (v) { say(wait.slice(0, p - lead.length)); found.push(v); wait = ''; full = true; return; } if (stop < 0) break; from = stop;
+    }
+    // The end of the text may still become a code block or a mark that belongs to an action.
+    const f = end ? null : wait.match(/(\n\s*`{1,3}\w*\s*|^\s*`{1,3}\w*\s*|<\|?\w*\|?>?\s*)$/), keep = f && f[0].length < 24 ? f[0].length : 0; say(wait.slice(0, wait.length - keep)); wait = keep ? wait.slice(-keep) : '';
+  };
+  const give = (s) => { if (!s) return; if (mode === 'text') words(s); else if (mode === 'think') on('think', s); else raw[raw.length - 1] += s; };
   const step = (end) => { for (;;) { let i = -1, tag; for (const t of TAGS) { const p = all.indexOf(t, at); if (p >= 0 && (i < 0 || p < i)) { i = p; tag = t; } } if (i < 0) break; give(all.slice(at, i)); at = i + tag.length; if (tag === '<think>') mode = 'think'; else if (tag === '<tool_call>') { mode = 'call'; raw.push(''); } else mode = 'text'; }
     // Keep back a piece that could be the start of a tag.
     let keep = all.length; if (!end) for (let n = Math.min(12, all.length - at); n > 0; n--) if (TAGS.some((t) => t.startsWith(all.slice(-n)))) { keep = all.length - n; break; } if (keep > at) { give(all.slice(at, keep)); at = keep; } };
-  return { push: (s) => { all += s; step(); }, end: (calls) => { step(true); for (const r of raw) { const j = safe(r.trim()); if (j.name) calls.push({ name: String(j.name), args: safe(j.arguments || j.parameters) }); } return { text: text.trim(), calls }; } };
+  // push answers true when the model should stop writing.
+  return { push: (s) => { all += s; step(); return full; }, end: (calls) => { step(true); words('', true); for (const r of raw) { const j = safe(r.trim()), v = asCall(j, known) || (j.name && { name: String(j.name), args: safe(j.arguments || j.parameters) }); if (v) calls.push(v); } if (!calls.length) calls.push(...found); if (found.length) text = text.replace(/[\s[{`]+$/, ''); return { text: text.replace(/^[\s}\]]+(?=\n|$)/, '').trim(), calls }; } };
 }
-module.exports = { Llm, MODELS, ENGINE, nearby, reader };
+// A model with fewer than 2 billion parameters: it answers simple questions, but gets lost in long tasks.
+const tiny = (name) => { const m = /(?:^|[^a-z0-9.])(\d+(?:\.\d+)?)\s?(b|m)(?![a-z0-9])/i.exec(String(name || '').split(/[\\/]/).pop()); return !!m && (m[2].toLowerCase() === 'm' || +m[1] < 2); };
+module.exports = { Llm, MODELS, ENGINE, nearby, reader, tiny };
