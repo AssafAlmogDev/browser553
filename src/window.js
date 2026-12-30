@@ -306,7 +306,7 @@ const leave = (w) => dialog.showMessageBoxSync(w.win, { type: 'question', button
 // These appear without taking the keyboard away from what you are doing.
 const QUIET = new Set(['suggest', 'zoom', 'tabcard', 'ring']);
 // Stays open while you fetch a file from another window or from the clipboard history.
-const STAY = new Set(['upload', 'share', 'update']);
+const STAY = new Set(['upload', 'share', 'update', 'detect']);
 
 class Browser553Window {
   constructor(ctx, { isPrivate = false, tor = false, bounds, show = true } = {}) {

@@ -88,17 +88,18 @@ Press `Ctrl+K` and type what you want. Shortcuts work on Hebrew and other keyboa
 | | |
 |---|---|
 | 📂 **Files** | Drag in PDFs, pictures, video, sound and archives to view, edit, convert or shrink them |
-| ⬇ **Downloads** | Asks where to save, and downloads in several parts at once |
+| ⬇ **Downloads** | Asks where to save, downloads in several parts at once, and unzips archives by itself if you want |
 | ⬆ **Uploads** | Drop or paste a file when a site asks for one |
 | 📖 **Clean reading** | Just the article, with read aloud |
 | 🧲 **Torrents** | Opens magnet links and .torrent files |
 | 🧅 **Tor windows** | Hide your IP address and open .onion sites |
-| 💾 **Backup** | One file, encrypted with your password |
+| 💾 **Backup** | An exact copy in one encrypted file: sign-ins, website data, passwords, tabs, extensions and everything you made |
 | 🕶 **Private tabs** | One switch on a new tab makes just that tab private |
 | 🏷 **Your own addresses** | Type `game` to open a website, a file, or your own program |
 | ⚠ **Not secure** | Warns you before pages without encryption |
 | 🤖 **AI apps (MCP server)** | Lets any AI app that supports MCP use the browser. Off by default. Watch it, and take over at any time |
-| 🔄 **Updates** | Tells you about a new version and installs it if you say yes |
+| 🔄 **Updates** | Tells you about a new version, downloads it by itself, or stays quiet. You choose |
+| 🕵️ **AI detector** | Right-click a picture or selected text to check if AI made it. Runs on your PC. A guess, not proof, and text is English only |
 | 🧩 **Extensions** | Adds many extensions made for Chrome |
 
 ## Install
@@ -108,7 +109,7 @@ Press `Ctrl+K` and type what you want. Shortcuts work on Hebrew and other keyboa
 
 The app isn't signed, so Windows may warn you the first time.
 
-- **Default browser:** Settings, *This PC and updates*. Windows asks you to confirm.
+- **Default browser:** Settings, *This PC*. Windows asks you to confirm.
 - **Remove it:** Windows Settings, *Apps*.
 
 ## Shortcuts

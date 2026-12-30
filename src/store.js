@@ -99,7 +99,12 @@ const DEFAULTS = {
   trSites: [],            // always translated
   trKnow: ['en'],         // languages you read yourself
   slowTell: true,
-  updateTell: true,
+  updateMode: 'tell',     // auto: download by itself | tell: a red dot and a short popup | off
+  updateInstall: 'ask',   // ask | close: when you close the browser
+  updateEvery: 1,         // hours
+  updateSecs: 10,         // how long the popup stays, 0 = until you close it
+  updateNotes: true,
+  updateHello: true,
   ntRandom: 'off',        // off | patterns | all
   ntHelp: true,           // the introduction and bring-your-data buttons on a new tab
   // --- window and toolbar ---
@@ -161,6 +166,7 @@ const DEFAULTS = {
   ownCtrlK: ['chatgpt.com', 'claude.ai', 'github.com', 'notion.so', 'discord.com', 'slack.com'],
   downloadSort: false,
   downloadTwice: true,
+  downloadUnzip: false,   // unpack archives when they are done, and remove the archive
   downloadLimit: 0,       // KB per second, 0 = no limit
   downloadOpen: false,
   // --- calendar ---
@@ -218,6 +224,7 @@ const DEFAULTS = {
   backupEvery: 0,         // days, 0 = off
   backupDir: '',
   backupPass: '',         // encrypted by Windows
+  backupModels: false,    // also the AI models, which are very big
   backupLast: 0,
 };
 

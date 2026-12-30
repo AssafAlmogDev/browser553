@@ -2,7 +2,8 @@
 const p = new URLSearchParams(location.search), m = $('#m'); let F = null, src = p.get('u') || '', name = p.get('n') || decodeURIComponent((src.split('?')[0].split('/').pop()) || 'File'), ext = '';
 const head = h('div', { className: 'vh' }), tools = h('div', { className: 'tools' }), body = h('div'), oops = (t) => body.replaceChildren(h('p', { className: 'note' }, t)), out = h('div');
 m.replaceChildren(head, tools, out, body);
-const text = async () => { const r = await fetch(src); if (!r.ok) throw new Error('The file could not be opened.'); const t = await r.text(); return t.length > 5e6 ? t.slice(0, 5e6) : t; };
+const BIG = 40e6;
+const text = async () => { const r = await fetch(src); if (!r.ok) throw new Error('The file could not be opened.'); const t = await r.text(); if (t.length > BIG) throw new Error('This file is too big to show here.'); return t; };
 const bytesOf = async () => new Uint8Array(await (await fetch(src, { cache: 'no-store' })).arrayBuffer()), enc = (t) => new TextEncoder().encode(t);
 const said = (t, id) => out.replaceChildren(h('div', { className: 'out', role: 'status' }, h('span', {}, t), id && button('Open', () => call('fileUrl', id), 'sm'), id && button('Show in folder', () => call('fileShow', id), 'sm')));
 const guard = (fn) => async (...a) => { try { await fn(...a); } catch (e) { said(why(e)); } };
@@ -100,7 +101,9 @@ async function open() {
   if (/^(png|jpe?g|gif|webp|avif|bmp|svg|ico)$/.test(ext)) return picture(); if (ext === 'pdf') return pdf();
   if (k === 'zip') { const l = await call('fileZip', F.id); tools.replaceChildren(button('Take everything out', guard(async () => { said('Working…'); said('It’s in ' + (await call('fileUnzip', F.id))); }), 'main'), h('small', {}, many(l.filter((x) => !x.dir).length, 'file'))); return body.replaceChildren(h('div', { className: 'tbl' }, h('table', {}, h('tbody', {}, l.filter((x) => !x.dir).map((x) => h('tr', {}, h('td', {}, x.name), h('td', {}, size(x.size)))))))); }
   if (k === 'doc') { const t = await call('fileText', F.id); if (t.rows) return sheet(t.rows, ','); tools.replaceChildren(h('small', {}, 'Showing the words only. Open it in its own app for the full layout.'), button('Copy text', () => { call('copy', t); tell('Copied'); }), button('Save as text', guard(async () => saveAs(enc(t), base() + '.txt')))); return body.replaceChildren(h('pre', { dir: 'auto' }, t)); }
-  if (F && F.size > 5e6) return oops('This file is too big to show here. Open it in its own app.');
+  // A web page is shown as it is, however big. Its code is only read when you want to change it.
+  if (F && /^(html?|xhtml)$/.test(ext) && F.size > 2e6) { tools.replaceChildren(F.size < BIG && button('Edit', guard(async () => { said('Opening…'); const t = await text(); said(''); editor(t, () => webPage()); })), h('small', {}, size(F.size))); return body.replaceChildren(webPage()); }
+  if (F && F.size > BIG) return oops(`This file is ${size(F.size)}, too big to show here. Open it in its own app.`);
   const t = await text(); if (F && t.slice(0, 2000).includes('\0')) return oops('Browser553 doesn’t know this kind of file. Open it in its own app.');
   if (ext === 'json') { let s = t; try { s = JSON.stringify(JSON.parse(t), null, 2); } catch {} return editor(s, null); }
   if (ext === 'csv' || ext === 'tsv') return sheet(csv(t, ext === 'tsv' ? '\t' : ','), ext === 'tsv' ? '\t' : ',');

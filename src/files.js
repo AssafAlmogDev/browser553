@@ -89,5 +89,5 @@ class Files {
   }
 }
 // Windows' own tar reads zip files too, and refuses paths that climb out of the folder.
-async function untar(file, to) { await fs.promises.mkdir(to, { recursive: true }); await new Promise((ok, no) => execFile(path.join(process.env.SystemRoot || 'C:/Windows', 'System32/tar.exe'), ['-xf', file, '-C', to], { windowsHide: true }, (e) => (e ? no(new Error('This archive could not be opened.')) : ok()))); }
+async function untar(file, to) { await fs.promises.mkdir(to, { recursive: true }); await new Promise((ok, no) => execFile(path.join(process.env.SystemRoot || 'C:/Windows', 'System32/tar.exe'), ['-xf', file, '-C', to], { windowsHide: true, timeout: 1800e3 }, (e) => (e ? no(new Error('This archive could not be opened.')) : ok())).stdin.end()); }
 module.exports = { Files, kindOf, extOf, ffmpeg, untar, freeName, TO, NATIVE, RISKY };

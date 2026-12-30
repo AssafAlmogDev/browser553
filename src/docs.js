@@ -11,7 +11,7 @@ class Docs {
   save(d) {
     const job = async () => {
       if (!KINDS.includes(d.kind)) throw new Error('Unknown kind'); const m = await this.index(), id = d.id || randomUUID(), out = { ...d, id, title: String(d.title || '').slice(0, 200), updated: Date.now() }, at = this.at(id), s = JSON.stringify(out);
-      if (s.length > 80e6) throw new Error('This one is too big. Start a new one.'); await fs.promises.writeFile(at + '.tmp', s); await fs.promises.rename(at + '.tmp', at); m.set(id, { id, kind: out.kind, title: out.title, updated: out.updated, look: out.look }); return id;
+      if (s.length > 80e6) throw new Error('This one is too big. Start a new one.'); await fs.promises.writeFile(at + '.tmp', s); for (let i = 0; ; i++) try { await fs.promises.rename(at + '.tmp', at); break; } catch (e) { if (i > 9) throw e; await new Promise((r) => setTimeout(r, 60 * (i + 1))); } /* a virus scanner may hold it for a moment */ m.set(id, { id, kind: out.kind, title: out.title, updated: out.updated, look: out.look }); return id;
     };
     return (this.queue = this.queue.catch(() => {}).then(job));
   }

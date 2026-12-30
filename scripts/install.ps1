@@ -19,8 +19,11 @@ New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
 Copy-Item $From $new -Recurse
 if ($Project) { [IO.File]::WriteAllText((Join-Path $new 'resources\update-root.json'), (@{ root = $Project } | ConvertTo-Json)) }
 Copy-Item $PSCommandPath (Join-Path $new 'install.ps1')
-if (Test-Path $to) { Remove-Item $to -Recurse -Force }
-Move-Item $new $to
+# Moved aside in one step, so an old version that is still open is never left half deleted.
+$old = $to + '.old'; if (Test-Path $old) { Remove-Item $old -Recurse -Force }
+if (Test-Path $to) { Move-Item $to $old }
+try { Move-Item $new $to } catch { if (Test-Path $old) { Move-Item $old $to }; throw }
+if (Test-Path $old) { Remove-Item $old -Recurse -Force -ErrorAction SilentlyContinue }
 $sh = New-Object -ComObject WScript.Shell
 foreach ($l in $links) { $s = $sh.CreateShortcut($l); $s.TargetPath = $exe; $s.WorkingDirectory = $to; $s.IconLocation = "$exe,0"; $s.Save() }
 New-Item $key -Force | Out-Null

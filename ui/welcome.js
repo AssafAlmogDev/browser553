@@ -8,8 +8,26 @@ const SCENES = [
   { shape: 'shield', t: 'Security comes first', p: 'You decide what a website may do, and you can see everything it keeps.', more: () => pts(['stop', 'Ads and trackers blocked'], ['key', 'Passwords encrypted'], ['cookie', 'Cookies you can edit'], ['mask', 'Private tabs'], ['onion', 'Tor built in']) },
   { shape: 'tools', t: 'Tools for everything', p: 'Already inside, with nothing to install.', more: () => pts(['ai', 'Your own AI, on your PC'], ['brush', 'Paint that tidies your shapes'], ['edit', 'PDF editor'], ['note', 'Notebook'], ['calc', 'Calculators and graphs'], ['mic', 'Recorder'], ['clock', 'Calendar and alarms'], ['money', 'Price comparison'], ['split', 'Split screen']) },
   { shape: 'arrow', t: 'Bring your data', p: 'Sign-ins, passwords, bookmarks, history and extensions from your other browser. Want Google signed in here? Bring the cookies from a browser where you’re signed in to Google. Most of it goes by itself.', stay: true, more: () => h('div', { className: 'acts up', style: { '--w': '.8s' } }, h('button', { className: 'btn main big1', id: 'imp', onclick: leave('go', 'browser553://import/?intro=1') }, 'Bring my data'), h('button', { className: 'btn big1', onclick: () => show(at + 1) }, 'Not now')) },
+  { shape: 'star', t: 'Make Browser553 your main browser?', p: 'Links from your other apps will open here.', stay: true, more: mainOne },
   { shape: 'none', t: 'Pick a look', p: 'You can change it any time.', stay: true, full: true, more: look },
 ];
+// Windows only lets the person pick the main browser, so this opens the right place and notices by itself when it's done.
+function mainOne() {
+  const box = h('div', { className: 'acts up', style: { '--w': '.8s' } }), here = at, on = () => at === here, p = (t) => { s.querySelector('p').textContent = t; }, next = () => { if (on()) show(here + 1); };
+  const yes = async () => {
+    try { await call('makeDefault'); } catch (e) { p(why(e)); return box.replaceChildren(h('button', { className: 'btn main big1', onclick: next }, 'Next')); }
+    p('Windows opened its settings. Under “Web browser”, click the browser you see there and choose Browser553. I’ll notice when it’s done.'); box.replaceChildren(h('button', { className: 'btn big1', onclick: yes }, 'Open it again'), h('button', { className: 'btn main big1', onclick: next }, 'Next'));
+    for (let i = 0; i < 400 && on(); i++) { if (await call('isDefault')) { if (!on()) return; title('All set!'); p('Browser553 is your main browser now.'); box.replaceChildren(); clearTimeout(timer); timer = setTimeout(next, 2200); return; } await new Promise((r) => setTimeout(r, 1500)); }
+  };
+  const no = async () => {
+    aim('none'); title('No problem!'); p('You can always change your mind in Settings.'); const x = await call('menuSpot').catch(() => innerWidth - 40), g1 = h('div', { className: 'gearfly', ariaHidden: 'true' }, icon('gear')); box.replaceChildren(); document.body.append(g1); const a = { x: innerWidth / 2, y: innerHeight * 0.36 }, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    // The gear rolls in, then flies up to the menu button, where the settings are.
+    if (calm()) { g1.style.transform = `translate(${x}px,40px) scale(.5)`; } else { const at1 = (X, Y, k, r) => `translate(${X}px,${Y}px) scale(${k}) rotate(${r}deg)`; await g1.animate([{ transform: at1(a.x, a.y, 0, -260), opacity: 0 }, { transform: at1(a.x, a.y, 1.15, 20), opacity: 1, offset: 0.7 }, { transform: at1(a.x, a.y, 1, 0) }], { duration: 800, easing: 'cubic-bezier(.2,.8,.3,1)', fill: 'forwards' }).finished; await wait(700); await g1.animate([{ transform: at1(a.x, a.y, 1, 0) }, { transform: at1(a.x + (x - a.x) * 0.35, a.y + 46, 1.05, 160), offset: 0.35 }, { transform: at1(x, -14, 0.28, 720) }], { duration: 1150, easing: 'cubic-bezier(.5,0,.3,1)', fill: 'forwards' }).finished; }
+    call('menuSpot', true).catch(() => {}); if (!calm()) g1.remove(); await wait(on() ? 1900 : 0); g1.remove(); next();
+  };
+  const title = (t) => s.querySelector('h1').replaceChildren(...t.split(' ').flatMap((w, k) => [h('span', { style: { '--w': k * 0.09 + 's' } }, w), ' ']));
+  box.append(h('button', { className: 'btn main big1', id: 'yes', onclick: yes }, 'Yes'), h('button', { className: 'btn big1', id: 'no', onclick: no }, 'No')); return box;
+}
 const leave = (...to) => async () => { clearTimeout(timer); await call('save', { welcomed: true, introSeen: true }); call(...to); };
 function look() {
   const box = h('div', { className: 'g', id: 'g' }), se = h('select', { className: 'field', 'aria-label': 'Search with' }), draw = () => { box.replaceChildren(...['black-hole', 'event-horizon', 'light', 'dark', 'galaxy', 'marshmallow'].map((id) => Themes.themes.find((t) => t.id === id)).map((t) => { const pv = h('span', { className: 'pv' }, h('span', { className: 'tabsp' }, h('i'), h('i'), h('i')), h('span', { className: 'pg' }, h('i'), h('i'), h('i'))); for (const [k, v] of Object.entries(Themes.vars(t))) pv.style.setProperty(k, v); return h('button', { className: 'th', ariaPressed: String(S.theme === t.id), onclick: () => call('save', { theme: t.id }).then(() => setTimeout(draw, 60)) }, pv, h('span', { className: 'nm' }, S.theme === t.id && icon('check'), t.name)); })); };
@@ -26,6 +44,7 @@ const COLS = ['#ffb35c', '#ff7a2a', '#c99bff', '#7a5cff', '#ffffff'], N = 1100, 
 function points(name) {
   const c = document.createElement('canvas'), k = 260; c.width = c.height = k; const x = c.getContext('2d', { willReadFrequently: true }); x.strokeStyle = x.fillStyle = '#fff'; x.lineWidth = 15; x.lineCap = x.lineJoin = 'round'; const P = (d, fill) => { const p = new Path2D(d); fill ? x.fill(p) : x.stroke(p); };
   if (name === 'code') { P('M78 72L22 130L78 188M182 72L238 130L182 188M150 54L110 206'); } else if (name === 'home') { P('M30 128L130 42L230 128M58 112V218H202V112'); P('M130 128a22 22 0 1 0 .1 0M130 160V196', false); } else if (name === 'shield') { P('M130 22L222 56V126C222 186 180 222 130 240C80 222 38 186 38 126V56Z'); P('M88 128L120 160L176 98'); } else if (name === 'tools') { x.lineWidth = 11; for (let i = 0; i < 9; i++) { const X = 22 + (i % 3) * 78, Y = 22 + Math.floor(i / 3) * 78; x.beginPath(); x.roundRect(X, Y, 58, 58, 15); i % 2 ? x.stroke() : x.fill(); } } else if (name === 'arrow') { P('M130 26V158M80 112L130 162L180 112M34 168V226H226V168'); }
+  if (name === 'star') { let q = ''; for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? 46 : 108; q += (i ? 'L' : 'M') + (130 + Math.cos(a) * r) + ' ' + (136 + Math.sin(a) * r); } P(q + 'Z', true); }
   const d = x.getImageData(0, 0, k, k).data, l = []; for (let b = 0; b < k; b += 3) for (let a = 0; a < k; a += 3) if (d[(b * k + a) * 4 + 3] > 120) l.push([a / k - 0.5, b / k - 0.5]); return l;
 }
 const cache = {};
@@ -40,4 +59,4 @@ function step(t, quiet) {
 }
 const size0 = () => { W = innerWidth; H = innerHeight; cv.width = W * devicePixelRatio; cv.height = H * devicePixelRatio; if (at >= 0) aim(SCENES[at].shape); }; addEventListener('resize', size0);
 const loop = (t) => { if (!document.hidden && !calm()) step(t); raf = requestAnimationFrame(loop); };
-ready.then(() => { size0(); dots.forEach((d, i) => { const a = i * 2.4; d.x = W / 2 + Math.cos(a) * W; d.y = H * 0.3 + Math.sin(a) * H; }); const k = SCENES.findIndex((x) => x.shape === location.hash.slice(1)); show(k >= 0 ? k : 0); raf = requestAnimationFrame(loop); });
+ready.then(async () => { if (await Promise.race([call('isDefault').catch(() => false), new Promise((r) => setTimeout(r, 1500, false))])) SCENES.splice(SCENES.findIndex((x) => x.shape === 'star'), 1); size0(); dots.forEach((d, i) => { const a = i * 2.4; d.x = W / 2 + Math.cos(a) * W; d.y = H * 0.3 + Math.sin(a) * H; }); const want = location.hash.slice(1); let k = SCENES.findIndex((x) => x.shape === want); if (want === 'star' && k < 0) k = SCENES.length - 1; show(k >= 0 ? k : 0); raf = requestAnimationFrame(loop); });

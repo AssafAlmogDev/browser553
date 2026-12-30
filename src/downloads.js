@@ -36,6 +36,7 @@ const head = (res, n) => { const v = res.headers[n]; return Array.isArray(v) ? v
 
 const GROUPS = { Pictures: 'png jpg jpeg gif webp avif svg bmp ico tif tiff heic psd raw', Videos: 'mp4 webm mkv mov avi m4v wmv flv ts 3gp ogv', Music: 'mp3 m4a flac ogg opus wav aac wma mid', Documents: 'pdf doc docx odt txt md rtf xls xlsx csv ods ppt pptx odp epub mobi json xml html', Programs: 'exe msi msix appx apk bat cmd ps1 jar iso', Archives: 'zip rar 7z tar gz tgz bz2 xz' };
 const groupOf = (name) => { const e = path.extname(name).slice(1).toLowerCase(); return Object.keys(GROUPS).find((g) => GROUPS[g].split(' ').includes(e)) || 'Other'; };
+const UNZIP = /\.(zip|rar|7z|tar|gz|tgz|bz2|xz)$/i;
 const hashOf = (p) => new Promise((ok, no) => { const h = crypto.createHash('sha256'), r = fs.createReadStream(p); r.on('data', (d) => h.update(d)); r.on('end', () => ok(h.digest('hex'))); r.on('error', no); });
 
 class Downloads {
@@ -51,7 +52,7 @@ class Downloads {
     const s = this.ctx.settings.data, g = groupOf(name), own = s.downloadDirs[g]; if (own && fs.existsSync(own)) return own; if (!s.downloadSort) return this.dir;
     const d = path.join(this.dir, g); try { fs.mkdirSync(d, { recursive: true }); return d; } catch { return this.dir; }
   }
-  view() { return this.list.map((d) => ({ id: d.id, group: groupOf(d.name), at: d.at || 0, folder: path.dirname(d.path), from: d.from || '', same: d.same || null, gone: d.state === 'completed' && !!d.gone, name: d.name, state: d.state, got: d.got, total: d.total, speed: d.state === 'progressing' ? d.speed || 0 : 0, parts: d.parts || 1, error: d.error || null })); }
+  view() { return this.list.map((d) => ({ id: d.id, group: d.unzipped ? 'Archives' : groupOf(d.name), zip: !d.unzipped && UNZIP.test(d.name), unzip: !!d.unzip, unzipped: !!d.unzipped, unzipping: !!d.unzipping, at: d.at || 0, folder: path.dirname(d.path), from: d.from || '', same: d.same || null, gone: d.state === 'completed' && !!d.gone, name: d.name, state: d.state, got: d.got, total: d.total, speed: d.state === 'progressing' ? d.speed || 0 : 0, parts: d.parts || 1, error: d.error || null })); }
   push(force) {
     const now = Date.now();
     for (const d of this.list) if (d.state === 'progressing' && now - (d.markAt || 0) >= 1000) { d.speed = d.markAt ? ((d.got - d.markGot) * 1000) / (now - d.markAt) : 0; d.markAt = now; d.markGot = d.got; }
@@ -69,7 +70,7 @@ class Downloads {
   take(item, wc, ses, opt = {}) {
     const s = this.ctx.settings.data, to = opt.temp ? opt.temp : this.free(opt.name || item.getFilename());
     item.setSavePath(to);
-    const d = { id: Date.now() + Math.random(), at: Date.now(), name: path.basename(to), path: to, state: 'progressing', got: 0, total: item.getTotalBytes(), item, ses, parts: 1, secret: ses !== this.ctx.session, from: wc && !wc.isDestroyed() ? wc.getURL().slice(0, 500) : '', src: item.getURL().slice(0, 4000), after: opt.after };
+    const d = { id: Date.now() + Math.random(), at: Date.now(), name: path.basename(to), path: to, state: 'progressing', got: 0, total: item.getTotalBytes(), item, ses, parts: 1, secret: ses !== this.ctx.session, unzip: s.downloadUnzip && !opt.after && !opt.temp && UNZIP.test(to), from: wc && !wc.isDestroyed() ? wc.getURL().slice(0, 500) : '', src: item.getURL().slice(0, 4000), after: opt.after };
     item.on('updated', () => { if (d.item) { d.got = item.getReceivedBytes(); this.push(); } });
     item.once('done', (_e, state) => { if (!d.item) return; d.state = state; d.got = item.getReceivedBytes(); d.item = null; if (state === 'completed') this.finish(d); this.push(true); });
     this.list.unshift(d); this.push(true);
@@ -93,11 +94,26 @@ class Downloads {
     try {
       if (d.to && d.to !== d.path) { await fs.promises.rename(d.path, d.to).catch(async () => { await fs.promises.copyFile(d.path, d.to); await fs.promises.rm(d.path, { force: true }); }); d.path = d.to; } d.to = null;
       if (d.after) { const f = d.after; d.after = null; await f(d); }
+      if (d.unzip) await this.unzip(d);
       // The same file under another name or address?
-      const twins = this.list.filter((x) => x !== d && x.state === 'completed' && x.got === d.got && d.got > 1024 && x.path !== d.path && fs.existsSync(x.path));
+      const twins = d.unzipped ? [] : this.list.filter((x) => x !== d && !x.unzipped && x.state === 'completed' && x.got === d.got && d.got > 1024 && x.path !== d.path && fs.existsSync(x.path));
       if (twins.length && d.got < 4e9) { const mine = await hashOf(d.path); for (const x of twins) if (await hashOf(x.path) === mine) { d.same = x.name; break; } }
     } catch (e) { d.error = e.message; if (d.after === null) d.state = 'interrupted'; }
     this.push(true); this.ctx.downloaded?.(d);
+  }
+  // Unpacks into a folder next to it. The archive is only removed after everything came out; if not, it stays and a half-filled folder doesn't.
+  async unzip(d) {
+    const { untar, freeName, RISKY } = require('./files'), from = d.path, dir = path.dirname(from); let to = null; d.unzipping = true; this.push(true);
+    try {
+      if (/\.zip$/i.test(from)) { const f = await fs.promises.open(from, 'r'), b = Buffer.alloc(8); try { await f.read(b, 0, 8, 0); } finally { await f.close(); } if (b.readUInt32LE(0) === 0x04034b50 && b.readUInt16LE(6) & 1) throw new Error('It has a password'); }
+      to = freeName(from.replace(/(\.tar)?\.\w+$/i, '')); await untar(from, to); const l = await fs.promises.readdir(to, { withFileTypes: true }); if (!l.length) throw new Error('Nothing was in it');
+      // One folder inside: no need for a folder in a folder.
+      if (l.length === 1 && l[0].isDirectory()) { const tmp = to + '.b553'; await fs.promises.rename(to, tmp); const real = freeName(path.join(dir, l[0].name)); await fs.promises.rename(path.join(tmp, l[0].name), real); await fs.promises.rmdir(tmp); to = real; }
+      // Programs keep the mark that they came from the internet, so Windows still warns before running them.
+      const mark = async (p) => { for (const e of await fs.promises.readdir(p, { withFileTypes: true })) { const q = path.join(p, e.name); if (e.isDirectory()) await mark(q); else if (RISKY.test(e.name)) await fs.promises.writeFile(q + ':Zone.Identifier', '[ZoneTransfer]\r\nZoneId=3\r\n').catch(() => {}); } }; await mark(to);
+      await fs.promises.rm(from, { force: true }); d.path = to; d.name = path.basename(to); d.unzipped = true; d.error = null;
+    } catch (e) { if (to) await fs.promises.rm(to, { recursive: true, force: true }).catch(() => {}); d.error = `Could not unzip: ${e.message.replace(/\.$/, '').toLowerCase()}. The file is still there.`; }
+    d.unzip = false; d.unzipping = false;
   }
   async split(d, item, wc) {
     const n = this.ctx.settings.data.parts, chain = item.getURLChain(), url = chain[0];
@@ -187,6 +203,8 @@ class Downloads {
     if (what === 'pause') { if (d.item) { d.item.pause(); d.state = 'paused'; } else if (d.stop) d.stop.abort(); }
     if (what === 'resume') { if (d.item) { d.item.resume(); d.state = 'progressing'; } else if (d.segs && (d.state === 'paused' || d.state === 'interrupted')) this.fetchAll(d); else if (!d.segs && d.state === 'interrupted' && /^https?:/.test(d.src || '')) { this.list = this.list.filter((x) => x !== d); this.ctx.session.downloadURL(d.src); } }
     if (what === 'forget' && d.state !== 'progressing') { if (d.segs && d.state !== 'completed') fs.rm(d.path + '.part', { force: true }, () => {}); this.list = this.list.filter((x) => x !== d); }
+    // While it runs this is a switch; afterwards it unpacks right away.
+    if (what === 'unzip' && UNZIP.test(d.name) && !d.unzipping) { if (d.state === 'completed') this.unzip(d).then(() => { this.push(true); this.ctx.downloaded?.(d); }); else d.unzip = !d.unzip; }
     this.push(true);
     return d;
   }

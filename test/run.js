@@ -56,7 +56,7 @@ const server = http.createServer((q, r) => { const p = PAGES[q.url.split('?')[0]
   const go = async (u) => { w.active.wc.loadURL(u).catch(() => {}); await until(() => w.active.wc.getURL().startsWith(u) && !w.active.wc.isLoading()); };
 
   if (part === 'browse') {
-  ok('first run shows the introduction', await until(() => js(w.active.wc, 'document.querySelector("#s h1")?.ariaLabel.includes("Browser553")&&!document.body.innerText.includes("[object")'))); await sleep(2500); await shot('intro0'); for (const i of [1, 2, 3, 4, 5]) { await js(w.active.wc, `show(${i})`); await sleep(1900); await shot('intro' + i); } ok('it offers to bring your data', await js(w.active.wc, '!!document.querySelector("#imp")')); await js(w.active.wc, 'show(6)'); ok('and to pick a look', await until(() => js(w.active.wc, 'document.querySelectorAll(".th").length===6'))); await sleep(900); await shot('welcome');
+  ok('first run shows the introduction', await until(() => js(w.active.wc, 'document.querySelector("#s h1")?.ariaLabel.includes("Browser553")&&!document.body.innerText.includes("[object")'))); await sleep(2500); await shot('intro0'); for (const i of [1, 2, 3, 4, 5, 6]) { await js(w.active.wc, `show(${i})`); await sleep(1900); await shot('intro' + i); } await js(w.active.wc, 'show(5)'); await sleep(200); ok('it offers to bring your data', await js(w.active.wc, '!!document.querySelector("#imp")')); await js(w.active.wc, 'show(7)'); ok('and to pick a look', await until(() => js(w.active.wc, 'document.querySelectorAll(".th").length===6'))); await sleep(900); await shot('welcome');
   ok('page area is placed below the toolbar', await until(() => w.slot.y > 80 && w.slot.width > 900), JSON.stringify(w.slot));
   ok('address box understands input', toUrl('example.com') === 'https://example.com' && toUrl('localhost:3000') === 'http://localhost:3000' && toUrl('what is 2.5').includes('google') && toUrl('me@x.com').includes('google'));
 
@@ -108,7 +108,7 @@ const server = http.createServer((q, r) => { const p = PAGES[q.url.split('?')[0]
   await until(() => js(w.active.wc, '!!document.querySelector(".pv[data-shape]")')); await js(w.active.wc, '[...document.querySelectorAll(".th")].find(b=>b.textContent.endsWith("Hacker")).click()');
   ok('a look changes font, shape and colours together', await until(() => js(ui, 'document.documentElement.dataset.shape==="line" && getComputedStyle(document.documentElement).fontFamily.includes("Cascadia")'))); await shot('ui-hacker', ui);
   const L = Themes.LOOKS; for (const l of L.slice(1, 7)) { const { name: _n, ...set } = l; saveSettings(set); await shot('ui-look-' + l.name.replace(/\W/g, ''), ui); } saveSettings({ theme: 'marshmallow', font: 'system', shape: 'pill', effect: 'none', radius: 18, pattern: 'dots' });
-  w.open('settings/'); ok('settings page', await until(() => js(w.active.wc, 'document.querySelectorAll("#nav button").length===18 && document.querySelectorAll(".row").length>=9'))); await shot('settings');
+  w.open('settings/'); ok('settings page', await until(() => js(w.active.wc, 'document.querySelectorAll("#nav button").length===19 && document.querySelectorAll(".row").length>=9'))); await shot('settings');
   await js(w.active.wc, '[...document.querySelectorAll(".seg button")].find(b=>b.textContent==="On the side").click()'); ok('tabs move to the side', await until(() => w.slot.x > 200)); await shot('ui-side', ui); saveSettings({ tabs: 'top' }); saveSettings({ tabs: 'bad' }); ok('bad settings are refused', ctx.settings.data.tabs === 'top');
   await js(ui, '$("#menu").click()'); ok('quick panel opens', await until(() => w.overlayKind === 'panel' && js(w.overlay.webContents, 'document.querySelectorAll(".tile").length===15') && w.overlay.getBounds().height > 380), JSON.stringify(w.overlay.getBounds())); await shot('panel', w.overlay.webContents); w.hideOverlay();
   }
@@ -239,7 +239,7 @@ const server = http.createServer((q, r) => { const p = PAGES[q.url.split('?')[0]
   const kit = { w, ui, ctx, CMD, js, ok, until, sleep, shot, go, base, PAGES, saveSettings, tmp, toUrl };
   if (['window', 'sets', 'pages', 'files', 'ai', 'desk'].includes(part)) await require('./new')[part](kit);
 
-  if (['groups', 'side', 'first', 'drag'].includes(part)) await require('./side')[part](kit);
+  if (['groups', 'side', 'first', 'drag', 'fresh'].includes(part)) await require('./side')[part](kit);
 
   if (process.env.PROBE) await require(process.env.PROBE)(kit);
 

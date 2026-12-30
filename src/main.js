@@ -39,6 +39,8 @@ else {
   // Windows refuses to move the folder while the old version is open. Stop here, before an empty profile is made.
   app.setPath('userData', blocked ? path.join(app.getPath('temp'), 'browser553-wait') : now);
 }
+// A backup that waits to be put back takes its place now, before anything is open.
+if (!blocked) try { require('./backup').swapIn(app.getPath('userData')); } catch (e) { console.error('Restore:', e); }
 let early = {}; try { early = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'settings.json'), 'utf8')); } catch {}
 // Tabs of the same website share one process, which saves a lot of memory.
 if (early.sharedProcesses !== false) app.commandLine.appendSwitch('process-per-site');
@@ -280,7 +282,7 @@ const CHECK = {
   defaultZoom: (v) => v >= 50 && v <= 200, minFont: (v) => v >= 0 && v <= 24, menuHide: Array.isArray, protectedIn: (v) => ['auto', 'off', 'edge', 'chrome', 'brave'].includes(v), protectedMore: Array.isArray, protectedNever: Array.isArray, permDefaults: (v) => v && typeof v === 'object', keys: (v) => v && Object.entries(v).every(([k, x]) => k in ACTIONS && /^([a-z]+\+)*\S+$|^$/.test(x)), devExts: () => false,
   splitMode: (v) => ['row', 'col', 'grid', 'main'].includes(v), splitGap: (v) => v >= 2 && v <= 30, downloadDir: () => false, downloadDirs: () => false, downloadLimit: (v) => v >= 0 && v <= 1e6, calReminders: (v) => Array.isArray(v) && v.length < 11 && v.every((x) => x >= 0 && x <= 525600), calWeekStart: (v) => ['auto', '0', '1', '6'].includes(v), calAllDay: (v) => /^\d\d:\d\d$/.test(v), cal24: (v) => ['auto', '12', '24'].includes(v),
   ringSound: (v) => ['none', 'chime', 'bell', 'digital', 'soft', 'urgent'].includes(v), ringVolume: (v) => v >= 0 && v <= 100, snooze: (v) => v >= 1 && v <= 1440, reader: (v) => v && typeof v === 'object', priceRegion: (v) => v === 'auto' || v === 'other' || COUNTRIES.includes(v), priceLang: (v) => v === '' || LANGS.includes(v), priceMoney: (v) => v === 'auto' || /^[A-Z]{3}$/.test(v), privateWas: () => false, historyWas: (v) => [-1, 1, 7, 30, 90, 365].includes(v), uploadPanel: (v) => typeof v === 'boolean', asksWhere: () => false, ownCtrlK: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string'), priceOff: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string'), priceFrom: (v) => v === 'all' || COUNTRIES.includes(v), couponVotes: () => false, priceHours: (v) => v >= 1 && v <= 168, priceShops: (v) => Array.isArray(v) && v.every((x) => x.name && /^https:\/\/\S+%s/.test(x.url)),
-  toolOrder: Array.isArray, toolHide: Array.isArray, mcp: (v) => ['off', 'read', 'control'].includes(v), mcpPort: (v) => v >= 1024 && v <= 65535, mcpToken: () => false, aiModel: (v) => v === null || (v && typeof v.source === 'string' && typeof v.model === 'string'), aiFiles: Array.isArray, aiServers: (v) => Array.isArray(v) && v.every(require('./llm').nearby), aiModelDir: () => false, aiDir: () => false, aiPrompt: (v) => typeof v === 'string' && v.length < 20000, aiRules: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string' && x.length < 500) && v.length < 60, aiCan: (v) => Array.isArray(v) && v.every((x) => ['web', 'tools', 'files', 'visual', 'commands', 'agents'].includes(x)), aiContext: (v) => v >= 2048 && v <= 262144, aiTemp: (v) => v >= 0 && v <= 2, aiSteps: (v) => v >= 3 && v <= 200, aiBounds: () => false, mcpShow: (v) => ['front', 'split', 'back'].includes(v), mcpAsk: (v) => ['risky', 'always', 'never'].includes(v), mcpPace: (v) => v >= 0 && v <= 5000, mcpNever: Array.isArray, backupEvery: (v) => [0, 1, 7, 30].includes(v), backupDir: () => false, backupPass: () => false, backupLast: () => false,
+  toolOrder: Array.isArray, toolHide: Array.isArray, mcp: (v) => ['off', 'read', 'control'].includes(v), mcpPort: (v) => v >= 1024 && v <= 65535, mcpToken: () => false, aiModel: (v) => v === null || (v && typeof v.source === 'string' && typeof v.model === 'string'), aiFiles: Array.isArray, aiServers: (v) => Array.isArray(v) && v.every(require('./llm').nearby), aiModelDir: () => false, aiDir: () => false, aiPrompt: (v) => typeof v === 'string' && v.length < 20000, aiRules: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string' && x.length < 500) && v.length < 60, aiCan: (v) => Array.isArray(v) && v.every((x) => ['web', 'tools', 'files', 'visual', 'commands', 'agents'].includes(x)), aiContext: (v) => v >= 2048 && v <= 262144, aiTemp: (v) => v >= 0 && v <= 2, aiSteps: (v) => v >= 3 && v <= 200, aiBounds: () => false, mcpShow: (v) => ['front', 'split', 'back'].includes(v), mcpAsk: (v) => ['risky', 'always', 'never'].includes(v), mcpPace: (v) => v >= 0 && v <= 5000, mcpNever: Array.isArray, updateMode: (v) => ['auto', 'tell', 'off'].includes(v), updateInstall: (v) => ['ask', 'close'].includes(v), updateEvery: (v) => [1, 3, 12, 24].includes(v), updateSecs: (v) => [0, 6, 10, 20].includes(v), backupEvery: (v) => [0, 1, 7, 30].includes(v), backupDir: () => false, backupPass: () => false, backupLast: () => false,
 };
 const DEEP = new Set(['night', 'buttons', 'reader']); // changed one part at a time
 function saveSettings(patch) {
@@ -666,7 +668,7 @@ const CMD = {
   passwordsDeleteFile: async () => { if (ctx.csv) { await fs.promises.rm(ctx.csv, { force: true }); ctx.csv = null; } },
   restart: () => { for (const w of ctx.windows) { ctx.saveSession(true); break; } for (const w of ctx.windows) if (!w.canClose()) return; ctx.leaving = true; app.relaunch(); app.quit(); },
 };
-require('./bring')(ctx, CMD, { importer, broadcast }); require('./translate')(ctx, CMD, { saveSettings }); require('./slow')(ctx, CMD);
+require('./bring')(ctx, CMD, { importer, broadcast }); require('./translate')(ctx, CMD, { saveSettings }); require('./slow')(ctx, CMD); require('./detect')(ctx, CMD, { broadcast });
 more(ctx, CMD, { toUrl, saveSettings, isWeb, isInternal, focusedNormal, focused, anyTab, zoom, popOut, bookmarksChanged, broadcast, importer, addBookmarks, readKeys, PARTITION, ASK, settings, HOME });
 // Pages that show things from outside (files, articles, torrents, shops) may only use what they need. If one of them is ever tricked,
 // it still can't reach passwords, cookies, backups, extensions, the AI key or a waiting upload.
@@ -716,7 +718,7 @@ function migrate() {
   ctx.sessionFile.data = fix(ctx.sessionFile.data); ctx.settings.save();
 }
 async function start() {
-  ctx.settings = new JsonFile('settings.json', DEFAULTS); { const d = ctx.settings.data; if (d.priceFrom === 'il') d.priceFrom = 'IL'; if (d.priceHeb) d.priceLang = 'he'; delete d.priceHeb; } // older versions knew only Israel and Hebrew
+  ctx.settings = new JsonFile('settings.json', DEFAULTS); { const d = ctx.settings.data; if (d.updateTell === false) d.updateMode = 'off'; delete d.updateTell; if (d.priceFrom === 'il') d.priceFrom = 'IL'; if (d.priceHeb) d.priceLang = 'he'; delete d.priceHeb; } // older versions knew only Israel and Hebrew
   if (!ctx.settings.data.asksWhere) { ctx.settings.data.asksWhere = true; ctx.settings.data.downloadAsk = true; ctx.settings.save(); }
   ctx.bookmarks = new JsonFile('bookmarks.json', []);
   ctx.permissions = new JsonFile('permissions.json', {});
@@ -739,7 +741,7 @@ async function start() {
 ctx.plainOnly = (...a) => shieldKit.plainOnly(...a);
   applyDns();
   setupSession(ctx.session, false);
-  await ctx.tidyCookies().catch(() => {}); await ctx.bringSession().catch(logError);
+  await ctx.tidyCookies().catch(() => {}); await require('./backup').finish(ctx, importer).catch(logError); await ctx.bringSession().catch(logError);
   await ctx.applyNetwork(); // before the first page, so nothing slips out
   ElectronChromeExtensions.handleCRXProtocol(session.defaultSession);
   const s = settings(), old = ctx.sessionFile.data.windows || [];
