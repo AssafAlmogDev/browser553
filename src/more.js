@@ -41,6 +41,7 @@ module.exports = (ctx, CMD, x) => {
   const note = (p) => { ctx.downloads.list.unshift({ id: Date.now() + Math.random(), at: Date.now(), name: path.basename(p), path: p, state: 'completed', got: fs.statSync(p).size, total: fs.statSync(p).size, parts: 1, quiet: true }); ctx.downloads.push(true); return p; };
   // What you see, or the page from top to bottom.
   const picture = async (wc, whole) => { if (!whole) return (await wc.capturePage()).toPNG(); const had = wc.debugger.isAttached(); if (!had) wc.debugger.attach('1.3'); try { const { cssContentSize: s } = await wc.debugger.sendCommand('Page.getLayoutMetrics'); const r = await wc.debugger.sendCommand('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width: Math.ceil(s.width), height: Math.min(16000, Math.ceil(s.height)), scale: 1 } }); return Buffer.from(r.data, 'base64'); } finally { if (!had) wc.debugger.detach(); } };
+  ctx.pageShot = picture;
   // Takes the picture first, then you choose: copy it, save it or draw on it.
   ctx.takeShot = async (w, whole) => {
     const t = w.active; w.hideOverlay(); let b; try { if (!whole) await new Promise((r) => setTimeout(r, 120)); b = await picture(t.wc, whole); } catch { return toast(w, 'This page can’t be photographed.'); }
