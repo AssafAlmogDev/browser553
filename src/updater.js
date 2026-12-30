@@ -9,7 +9,9 @@ const after = (ps) => new Promise((ok, no) => execFile(POWER, ['-NoProfile', '-N
 module.exports = (ctx, CMD, { broadcast, root, saveSettings }) => {
   let job = null, stop = null, waiting = false, later = null; const st = () => ctx.updates.data, S = () => ctx.settings.data, exe = process.execPath, home = path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Browser553', 'Browser553.exe'), dir = () => file('update'), go = () => path.join(dir(), 'go');
   const can = () => app.isPackaged && path.resolve(exe).toLowerCase() === path.resolve(home).toLowerCase(), now = () => ctx.updateNow || app.getVersion(), busy = () => !!job && ['loading', 'checking', 'unpacking'].includes(job.state);
-  const view = () => ({ current: now(), v: st().app?.v || null, newer: !!st().app && newer(st().app.v, now()), notes: st().app?.notes || '', size: st().app?.size || 0, can: ctx.canUpdate ?? can(), ignored: st().appSkip === st().app?.v, mode: S().updateMode, checked: st().appChecked || 0, job: job && { state: job.state, got: job.got, size: job.size, speed: job.speed || 0, error: job.error, atClose: job.atClose } });
+  // Ignore: quiet for a day. Never: quiet about this version for good. Only a newer version, or your own click on Check, brings it back.
+  const quiet = () => { const v = st().app?.v; return !!v && (st().appSkip === v || (st().appPause?.v === v && st().appPause.until > Date.now())); };
+  const view = () => ({ current: now(), v: st().app?.v || null, newer: !!st().app && newer(st().app.v, now()), notes: st().app?.notes || '', size: st().app?.size || 0, can: ctx.canUpdate ?? can(), ignored: quiet(), never: !!st().app && st().appSkip === st().app.v, mode: S().updateMode, checked: st().appChecked || 0, job: job && { state: job.state, got: job.got, size: job.size, speed: job.speed || 0, error: job.error, atClose: job.atClose } });
   const tell = () => broadcast('app-update', view()), get = (u, o) => (ctx.updateFetch || ((...a) => ctx.session.fetch(...a)))(u, o);
   const ZIP = (v) => `https://github.com/${REPO}/releases/download/v${v}/release.zip`, isV = (v) => /^\d+\.\d+\.\d+$/.test(v);
   // A small file next to each release says what is new. GitHub's own API is only the second choice: it allows 60 questions an hour for a whole internet connection.
@@ -66,7 +68,7 @@ module.exports = (ctx, CMD, { broadcast, root, saveSettings }) => {
     appUpdateYes: () => load(), appUpdateStop: async () => { if (busy()) { stop?.abort(); return; } await drop(); tell(); },
     appUpdateNow: async () => { if (job?.state !== 'ready') return; try { await atClose('open'); } catch (e) { job = { state: 'failed', error: e.message, got: 0, size: 0 }; return tell(); } if (!ctx.updateRun) app.quit(); },
     appUpdateLater: async (w) => { if (job?.state === 'ready') await atClose('quiet'); w.hideOverlay(); },
-    appUpdateNo: (w) => { st().appSkip = st().app?.v; ctx.updates.save(); tell(); w.hideOverlay(); }, appUpdatePage: (w) => { w.hideOverlay(); w.addTab({ url: PAGE }); }, appUpdateSettings: (w) => { w.hideOverlay(); w.open('settings/#updates'); }, appUpdateForget: () => { st().appSkip = null; st().shown = null; ctx.updates.save(); tell(); return view(); },
+    appUpdateNo: async (w, never) => { const v = st().app?.v; w.hideOverlay(); if (never) st().appSkip = v; else st().appPause = { v, until: Date.now() + 864e5 }; st().shown = null; if (busy()) stop?.abort(); else await drop(); /* also when it was going to install by itself */ ctx.updates.save(); tell(); }, appUpdatePage: (w) => { w.hideOverlay(); w.addTab({ url: PAGE }); }, appUpdateSettings: (w) => { w.hideOverlay(); w.open('settings/#updates'); }, appUpdateForget: () => { st().appSkip = null; st().appPause = null; st().shown = null; ctx.updates.save(); tell(); return view(); },
   });
 };
 module.exports.after = after;
