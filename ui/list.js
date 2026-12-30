@@ -37,3 +37,4 @@ async function start() { all = await call('docs', 'list'); nav(); const id = new
 addEventListener('pagehide', () => L && keep(true)); document.addEventListener('visibilitychange', () => document.hidden && L && keep(true)); ready.then(start);
 // The AI changed this list: show it, unless you are typing in it.
 browser553.on('list-changed', async (id) => { if (L?.id === id && !document.activeElement?.matches('input,textarea,[contenteditable]')) { clearTimeout(timer); L = null; await go(id); } });
+globalThis.b553keep = () => L && keep(true);

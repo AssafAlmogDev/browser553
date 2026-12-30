@@ -39,3 +39,4 @@ async function picture(f) { if (!f) return; const b = await createImageBitmap(f)
 addEventListener('paste', (e) => { const f = [...(e.clipboardData?.files || [])].find((x) => x.type.startsWith('image/')); if (f && N) { e.preventDefault(); picture(f); } }); addEventListener('dragover', (e) => e.preventDefault()); addEventListener('drop', (e) => { e.preventDefault(); if (N) for (const f of e.dataTransfer.files) picture(f); }); addEventListener('pagehide', () => N && keep(true)); document.addEventListener('visibilitychange', () => document.hidden && N && keep(true));
 addEventListener('keydown', (e) => { if (N && tool !== 'type' && e.ctrlKey && keyOf(e) === 'z') { const f = undo.pop(); if (f) { f(); keep(); } } });
 ready.then(async () => { const id = new URLSearchParams(location.search).get('id'), d = id && await call('doc', id).catch(() => null); if (d) open(d); else shelf(); });
+globalThis.b553keep = () => N && keep(true);

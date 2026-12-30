@@ -126,7 +126,20 @@ Fog|Simple|#d4d7da|#d4d7da|#f6f7f8|#2a2d31|#50606e
 Graphite|Simple|#2d2f33|#2d2f33|#3a3d42|#f1f2f4|#b9c4d0
 Sand|Simple|#e8dfd0|#e8dfd0|#fcf9f3|#3a3225|#7a6237
 Mono Rose|Simple|#f2dede|#f2dede|#fffafa|#4a2a2a|#a14545
-Mono Sea|Simple|#d9ecec|#d9ecec|#f9fdfd|#1d3a3a|#1f7373`;
+Mono Sea|Simple|#d9ecec|#d9ecec|#f9fdfd|#1d3a3a|#1f7373
+Office Silver|Retro|#c3c3c3|#c3c3c3|#ffffff|#101010|#000082
+Rolling Hills|Retro|#2a5fd8|#4c8cf0|#f4f3e8|#13233f|#1f7a1f
+Gel Drops|Retro|#dfe6ee|#c7d3e2|#ffffff|#1c2733|#1d6fd6
+Night Glass|Retro|#1b3a57|#3f7ea8|#f3f8fc|#14283a|#1c6ea4
+Home Page 1999|Retro|#1a0066|#5b00a8|#000033|#e9ff70|#ff6ee0
+Phosphor|Retro|#06130a|#06130a|#0a1c10|#8dffb0|#3ddc74
+Pocket Phone|Retro|#46502a|#5e6b38|#b5c78a|#1f2611|#36451a
+Mixtape|Retro|#f26b38|#f7c548|#fff6e3|#33202a|#a63a50
+Groovy Kitchen|Retro|#a4521f|#d98b24|#fbeccb|#3d2210|#7a5c12
+Newsprint 1931|Retro|#e7dfcd|#e7dfcd|#f7f2e6|#1d1a16|#8a1c1c
+Save Point|Gaming|#22264b|#3c2f6e|#181b36|#f3f0ff|#ffb648
+Milk Chrome|Bold|#cfd4de|#f1dcec|#fafbfe|#242838|#7a3fd0
+Sketchbook|Cozy|#efe9dc|#efe9dc|#fffdf7|#2a2a2e|#33518f`;
   const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-');
   const themes = LIST.trim().split('\n').map((l) => {
     const [name, group, bg, bg2, card, text, accent] = l.split('|');
@@ -169,9 +182,9 @@ Mono Sea|Simple|#d9ecec|#d9ecec|#f9fdfd|#1d3a3a|#1f7373`;
     add('Velvet', hsl(h, 0.42, 0.13), hsl((h + 30) % 360, 0.45, 0.2), hsl(h, 0.34, 0.2), hsl(h, 0.5, 0.94), 0.85, 0.7, 0.02);
     add('Ink', '#0a0a0c', '#0a0a0c', '#17171b', '#eeeef2', 0.85, 0.66, 0.02);
   }
-  const FONTS = { system: ['Standard', '"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif'], round: ['Soft', '"Comic Neue","Trebuchet MS","Segoe UI",sans-serif'], serif: ['Bookish', 'Georgia,Cambria,serif'], slab: ['Classic', '"Palatino Linotype","Book Antiqua",serif'], mono: ['Code', '"Cascadia Code",Consolas,monospace'], wide: ['Wide', 'Verdana,"Segoe UI",sans-serif'], slim: ['Slim', '"Bahnschrift SemiCondensed",Bahnschrift,"Segoe UI",sans-serif'], comic: ['Handmade', '"Ink Free","Segoe Print","Comic Sans MS",cursive'], type: ['Typewriter', '"Courier New",monospace'], bold: ['Poster', '"Bahnschrift","Arial Black",sans-serif'] };
-  const PATTERNS = [['none', 'Plain'], ['dots', 'Dots'], ['grid', 'Grid'], ['stripes', 'Stripes'], ['stars', 'Stars'], ['bubbles', 'Bubbles'], ['checker', 'Checkers'], ['waves', 'Waves'], ['rays', 'Rays'], ['glow', 'Glow'], ['paper', 'Notebook'], ['blobs', 'Colour clouds']];
-  const EFFECTS = [['none', 'Smooth'], ['flat', 'One colour'], ['glass', 'Glass'], ['outline', 'Outlined'], ['neon', 'Neon edge'], ['shadow', 'Floating'], ['retro', 'Raised']];
+  const FONTS = { system: ['Standard', '"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif'], round: ['Soft', '"Comic Neue","Trebuchet MS","Segoe UI",sans-serif'], serif: ['Bookish', 'Georgia,Cambria,serif'], slab: ['Classic', '"Palatino Linotype","Book Antiqua",serif'], mono: ['Code', '"Cascadia Code",Consolas,monospace'], wide: ['Wide', 'Verdana,"Segoe UI",sans-serif'], slim: ['Slim', '"Bahnschrift SemiCondensed",Bahnschrift,"Segoe UI",sans-serif'], comic: ['Handmade', '"Ink Free","Segoe Print","Comic Sans MS",cursive'], type: ['Typewriter', '"Courier New",monospace'], office: ['Office', 'Tahoma,"MS Sans Serif",Geneva,sans-serif'], pixel: ['Terminal', '"Lucida Console","Cascadia Mono",Consolas,monospace'], glossy: ['Rounded screen', '"Lucida Sans Unicode","Lucida Grande",Tahoma,sans-serif'], news: ['Newspaper', '"Book Antiqua","Times New Roman",serif'], bold: ['Poster', '"Bahnschrift","Arial Black",sans-serif'] };
+  const PATTERNS = [['none', 'Plain'], ['dots', 'Dots'], ['grid', 'Grid'], ['stripes', 'Stripes'], ['stars', 'Stars'], ['bubbles', 'Bubbles'], ['checker', 'Checkers'], ['waves', 'Waves'], ['rays', 'Rays'], ['glow', 'Glow'], ['paper', 'Notebook'], ['blobs', 'Colour clouds'], ['plaid', 'Plaid'], ['diamonds', 'Diamonds'], ['bricks', 'Bricks'], ['scales', 'Scales'], ['zigzag', 'Zigzag'], ['triangles', 'Triangles'], ['rings', 'Rings'], ['confetti', 'Confetti'], ['pixels', 'Pixels'], ['horizon', 'Horizon grid'], ['aurora', 'Northern lights'], ['rain', 'Rain'], ['weave', 'Woven'], ['sunrise', 'Sunrise'], ['cross', 'Little crosses'], ['tiles', 'Old bathroom'], ['hills', 'Hills']];
+  const EFFECTS = [['none', 'Smooth'], ['flat', 'One colour'], ['glass', 'Glass'], ['outline', 'Outlined'], ['neon', 'Neon edge'], ['shadow', 'Floating'], ['retro', 'Raised'], ['gel', 'Glossy'], ['pixel', 'Pixel edges'], ['sketch', 'Drawn by hand'], ['titlebar', 'Title bar']];
   // Whole looks: theme, font, tab shape, corners, pattern and window style together.
   const LOOKS = [
     ['Singularity', 'black-hole', 'system', 'pill', 18, 'stars', 'neon'], ['Sticker Book', 'marshmallow-yellow', 'comic', 'pill', 24, 'dots', 'outline'], ['Hacker', 'matrix', 'mono', 'line', 0, 'grid', 'outline'],
@@ -179,6 +192,11 @@ Mono Sea|Simple|#d9ecec|#d9ecec|#f9fdfd|#1d3a3a|#1f7373`;
     ['Arcade Cabinet', 'arcade', 'bold', 'box', 6, 'checker', 'neon'], ['Soft Serve', 'cotton-candy', 'round', 'pill', 28, 'bubbles', 'shadow'], ['Newsroom', 'newspaper', 'slab', 'line', 0, 'none', 'flat'],
     ['Drafting Table', 'blueprint', 'mono', 'box', 2, 'grid', 'outline'], ['Night Drive', 'synth-sunset', 'wide', 'line', 10, 'rays', 'neon'], ['Tea House', 'matcha-latte', 'serif', 'pill', 12, 'waves', 'shadow'],
     ['Minimal', 'black-and-white', 'system', 'line', 8, 'none', 'flat'], ['Deep Space', 'nebula', 'slim', 'pill', 22, 'stars', 'glass'], ['Picnic', 'strawberry-milk', 'round', 'attached', 14, 'checker', 'none'], ['Cosy Desk', 'hot-cocoa', 'slab', 'box', 10, 'glow', 'shadow'],
+    ['Office Silver 1995', 'office-silver', 'office', 'attached', 0, 'none', 'retro'], ['Family Computer 2001', 'rolling-hills', 'office', 'attached', 7, 'hills', 'titlebar'], ['Gel Buttons 2000', 'gel-drops', 'glossy', 'pill', 16, 'stripes', 'gel'],
+    ['See-through 2007', 'night-glass', 'system', 'attached', 7, 'aurora', 'glass'], ['My Home Page 1999', 'home-page-1999', 'comic', 'box', 0, 'stars', 'retro'], ['Green Screen 1983', 'phosphor', 'pixel', 'box', 0, 'grid', 'pixel'],
+    ['Pocket Phone 1998', 'pocket-phone', 'pixel', 'box', 4, 'pixels', 'pixel'], ['Mixtape 1986', 'mixtape', 'wide', 'pill', 10, 'zigzag', 'outline'], ['Groovy Kitchen 1974', 'groovy-kitchen', 'round', 'pill', 26, 'rings', 'flat'],
+    ['Front Page 1931', 'newsprint-1931', 'news', 'line', 0, 'none', 'flat'], ['Save Point', 'save-point', 'pixel', 'box', 0, 'confetti', 'pixel'], ['Millennium Chrome', 'milk-chrome', 'glossy', 'pill', 22, 'diamonds', 'gel'],
+    ['Sketchbook', 'sketchbook', 'comic', 'attached', 12, 'cross', 'sketch'], ['Outrun', 'synth-sunset', 'wide', 'line', 6, 'horizon', 'neon'], ['Swimming Pool', 'lagoon', 'slim', 'box', 8, 'tiles', 'shadow'], ['Cabin Blanket', 'blanket', 'serif', 'box', 8, 'plaid', 'none'],
   ].map(([name, theme, font, shape, radius, pattern, effect]) => ({ name, theme, font, shape, radius, pattern, effect }));
   const api = { FONTS, PATTERNS, EFFECTS, LOOKS, themes, find, apply, vars, isDark, valid, contrast, lum };
   if (typeof module === 'object' && module.exports) module.exports = api; else root.Themes = api;

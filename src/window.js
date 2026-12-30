@@ -1,6 +1,6 @@
 'use strict';
 const path = require('path');
-const { BrowserWindow, WebContentsView, Menu, clipboard, app } = require('electron');
+const { BrowserWindow, WebContentsView, Menu, dialog } = require('electron');
 const { nightCSS, nightNow, nightColor } = require('./night');
 const { pip, isOpen } = require('./pip');
 const Themes = require('../ui/themes');
@@ -37,7 +37,7 @@ class Tab {
     this.title = o.title || '';
     this.icon = o.icon || null;
     this.priv = !!o.priv && !win.isPrivate; // one private tab in a normal window
-    this.pinned = !!o.pinned; this.restored = !!o.asleep;
+    this.pinned = !!o.pinned; this.group = o.group || null; this.restored = !!o.asleep;
     this.history = o.history || null;
     this.lastActive = Date.now();
     this.loading = false;
@@ -84,12 +84,12 @@ class Tab {
     });
     wc.on('did-start-navigation', (e) => { if (e.isMainFrame && !e.isSameDocument) { this.waiting = true; this.goingTo = e.url; } });
     wc.on('focus', () => { if (win.shown(this) && win.active !== this) win.activate(this); });
-    wc.on('did-finish-load', () => ctx.applySite(this));
+    wc.on('did-finish-load', () => { ctx.applySite(this); ctx.seeLanguage?.(this).catch(() => {}); });
     wc.on('did-navigate', (_e, url) => {
       const before = this.url; this.waiting = false; this.nightKey = null;
       this.night();
       this.setUrl(url);
-      this.blocked = 0; this.heard = false;
+      this.blocked = 0; this.blocks = null; this.heard = false;
       // Keep the icon while moving around one site, and use the remembered one at once on a site you know.
       const host = (u) => { try { return new URL(u).host; } catch { return ''; } };
       if (host(before) !== host(url) || !this.icon) this.icon = (isWeb(url) && !this.hush && ctx.history.iconFor(host(url))) || null;
@@ -125,7 +125,12 @@ class Tab {
       const plain = ctx.plainOnly?.(wc.id, url, code); if (plain) return void wc.loadURL('browser553://error/?' + new URLSearchParams({ url: plain, code: 'http' })).catch(() => {});
       wc.loadURL('browser553://error/?' + new URLSearchParams({ url, desc, code })).catch(() => {});
     });
+    const id0 = wc.id;
+    // A frozen page can't answer, so the browser offers a way out.
+    wc.on('unresponsive', async () => { if (this.hung || this.wc !== wc) return; this.hung = true; const r = await win.ask('This page isn’t responding.', ['Reload it', 'Wait'], { tab: this, key: 'hung' + id0, sticky: true }); if (r === 'Reload it' && this.hung && this.wc === wc) this.restartPage(this.url); });
+    wc.on('responsive', () => { this.hung = false; const b = win.bars.find((x) => x.key === 'hung' + id0); if (b) win.answer(b.id); });
     wc.on('render-process-gone', (_e, d) => {
+      if (this.restarting) { const u = this.restarting; this.restarting = null; this.hung = false; return void wc.loadURL(u).catch(() => {}); }
       if (d.reason !== 'clean-exit') wc.loadURL('browser553://error/?' + new URLSearchParams({ url: this.url, desc: 'This page stopped working', code: d.reason })).catch(() => {});
     });
     // Websites must never be able to open Browser553's own pages, which can change settings.
@@ -240,14 +245,24 @@ class Tab {
     } catch { /* page went away */ }
   }
 
+  // Ends a frozen page and opens an address in its place.
+  restartPage(url) { this.restarting = url; this.wc.forcefullyCrashRenderer(); }
+  // Going somewhere else needs the old page to answer. If it is frozen it never will, so it is ended after three seconds.
+  async unfreeze(url) {
+    const wc = this.wc, ping = (ms) => Promise.race([wc.mainFrame.executeJavaScript('1').catch(() => 1), new Promise((r) => setTimeout(r, ms, 0))]);
+    this.leavingTo = url; if (this.asking) return; this.asking = true; let moved = false; const went = () => { moved = true; }; wc.on('did-navigate', went);
+    const here = () => !moved && this.wc === wc && !wc.isDestroyed();
+    // Twice, because some pages only freeze in the code they run when you leave.
+    try { for (let i = 0; i < 2 && here(); i++) { if (i) await new Promise((r) => setTimeout(r, 1500)); if (here() && !(await ping(2500)) && here() && !(await ping(1000)) && here() && !this.restarting && !wc.isDevToolsOpened()) { this.restartPage(this.leavingTo); break; } } } catch {} finally { this.asking = false; if (!wc.isDestroyed()) wc.off('did-navigate', went); }
+  }
   // Frees the page's memory but keeps its place and back/forward list.
   async sleep(force) {
     await this.thaw(); // a frozen page cannot answer the questions below
     const wc = this.wc;
-    if (!wc || this.win.shown(this) || this.loading) return false;
+    if (!wc || wc.isDestroyed() || this.wc !== wc || this.win.shown(this) || this.loading || this.unsaved) return false;
     if (!force) {
       if (wc.isCurrentlyAudible() || wc.isDevToolsOpened() || this.win.ctx.usingMedia.has(wc.id)) return false;
-      if (await isOpen(wc)) return false;
+      if (await isOpen(wc) || this.wc !== wc || wc.isDestroyed()) return false;
       // Never throw away something half-typed.
       const typed = isWeb(this.url) && await Promise.race([
         wc.mainFrame.executeJavaScript(`[...document.querySelectorAll('input,textarea,[contenteditable=true]')].some(e=>e.isContentEditable?e.textContent.trim():!['hidden','checkbox','radio','submit','button'].includes(e.type)&&e.value&&e.value!==e.defaultValue)`).catch(() => true),
@@ -255,8 +270,9 @@ class Tab {
       ]);
       if (typed || this.wc !== wc || this.win.shown(this)) return false;
     }
-    this.snapshot();
-    this.drop();
+    if (isInternal(this.url)) { await lastSave(wc); if (this.wc !== wc || this.win.shown(this)) return false; }
+    this.snapshot(); this.saved = true;
+    this.drop(); this.saved = false;
     this.win.changed();
     return true;
   }
@@ -268,26 +284,29 @@ class Tab {
   drop() {
     const v = this.view;
     if (!v) return;
-    this.sleeping = true;
+    this.sleeping = true; const own = !this.saved && isInternal(this.url);
     this.win.dropBars(this); clearTimeout(this.freezeTimer); this.frozen = false;
     this.win.ctx.usingMedia.delete(this.wcId);
     if (!this.win.win.isDestroyed()) this.win.win.contentView.removeChildView(v);
     this.view = null; this.nightKey = null;
     const wc = v.webContents; // already gone when the page closed itself
-    if (wc && !wc.isDestroyed()) wc.close();
+    if (wc && !wc.isDestroyed()) { const end = () => { if (!wc.isDestroyed()) wc.close(); }; if (own) lastSave(wc).then(() => setTimeout(() => { end(); void v; })); else end(); }
     this.sleeping = false;
   }
 
   contextMenu(p) { this.win.ctx.contextMenu(this, p); }
 }
 
+// The browser's own pages save by themselves a moment after you type. This lets them finish before they go.
+// Whoever waits for it must close the page in a later turn: closing it from inside its own answer can crash Chromium.
+const lastSave = (wc) => Promise.race([wc.isDestroyed() || wc.isLoading() ? null : wc.executeJavaScript('(async()=>{document.activeElement?.blur?.();await new Promise(r=>setTimeout(r));await globalThis.b553keep?.()})()').catch(() => {}), new Promise((r) => setTimeout(r, 2000))]);
 // A page with unsaved work: ask before it goes.
-const leave = (w) => w.ctx.testDir ? w.ctx.leaveOk !== false : dialog.showMessageBoxSync(w.win, { type: 'question', buttons: ['Stay', 'Leave without saving'], defaultId: 0, cancelId: 0, noLink: true, message: 'You have changes that aren’t saved.' }) === 1;
+const leave = (w) => dialog.showMessageBoxSync(w.win, { type: 'question', buttons: ['Stay', 'Leave without saving'], defaultId: 0, cancelId: 0, noLink: true, message: 'You have changes that aren’t saved.' }) === 1;
 
 // These appear without taking the keyboard away from what you are doing.
 const QUIET = new Set(['suggest', 'zoom', 'tabcard', 'ring']);
 // Stays open while you fetch a file from another window or from the clipboard history.
-const STAY = new Set(['upload', 'share']);
+const STAY = new Set(['upload', 'share', 'update']);
 
 class Browser553Window {
   constructor(ctx, { isPrivate = false, tor = false, bounds, show = true } = {}) {
@@ -295,6 +314,7 @@ class Browser553Window {
     this.isPrivate = isPrivate;
     this.tor = tor;
     this.tabs = [];
+    this.groups = [];
     this.active = null;
     this.closed = [];
     this.bars = [];
@@ -315,9 +335,9 @@ class Browser553Window {
     this.win.loadURL('browser553://ui/index.html' + (tor ? '?tor' : isPrivate ? '?private' : ''));
     this.win.on('resize', () => { if (this.overlayKind !== 'ring' && !STAY.has(this.overlayKind)) this.hideOverlay(); this.layout(); });
     this.win.on('move', () => { if (this.overlayKind !== 'ring' && !STAY.has(this.overlayKind)) this.hideOverlay(); });
-    this.win.on('leave-full-screen', () => { if (this.fullscreenTab) this.fullscreenTab.wc?.mainFrame.executeJavaScript('document.exitFullscreen()').catch(() => {}); });
-    this.win.on('close', (e) => { ctx.saveSession(true); if (ctx.keepInTray(this)) { e.preventDefault(); this.win.hide(); return; } this.closing = true; });
-    this.win.on('closed', () => { this.closing = true; ctx.windows.delete(this); for (const t of this.tabs) t.drop(); const o = this.overlay && this.overlay.webContents; if (o && !o.isDestroyed()) o.close(); ctx.windowClosed(this); });
+    this.win.on('leave-full-screen', () => { this.userFull = false; if (this.fullscreenTab) this.fullscreenTab.wc?.mainFrame.executeJavaScript('document.exitFullscreen()').catch(() => {}); });
+    this.win.on('close', (e) => { ctx.saveSession(true); if (ctx.keepInTray(this)) { e.preventDefault(); this.win.hide(); return; } if (!ctx.leaving && !this.canClose()) { e.preventDefault(); return; } if (!this.kept && !ctx.leaving) { e.preventDefault(); if (this.keeping) return; this.keeping = true; this.lastSaves().then(() => setTimeout(() => { this.kept = true; if (!this.win.isDestroyed()) this.win.close(); })); return; } this.closing = true; });
+    this.win.on('closed', () => { this.closing = true; ctx.windows.delete(this); for (const t of this.tabs) t.drop(); const o = this.overlay && this.overlay.webContents; if (o && !o.isDestroyed()) o.close(); const v = this.side && this.side.webContents; if (v && !v.isDestroyed()) v.close(); ctx.windowClosed(this); });
   }
   tabPrefs(priv) {
     return { session: this.tor ? this.ctx.torSession() : this.isPrivate || priv ? this.ctx.privateSession() : this.ctx.session, nodeIntegrationInSubFrames: true, preload: TAB_PRELOAD, sandbox: true, contextIsolation: true, spellcheck: this.ctx.settings.data.spell, scrollBounce: true, navigateOnDragDrop: true, plugins: true, minimumFontSize: this.ctx.settings.data.minFont || undefined };
@@ -334,15 +354,16 @@ class Browser553Window {
   // Many events fire at once while a page loads; send the UI one update for all of them.
   changed() {
     if (this.pending) return;
-    this.pending = setTimeout(() => { this.pending = null; if (!this.closing && !this.win.isDestroyed()) this.send('state', this.state()); }, 16);
+    this.pending = setTimeout(() => { this.pending = null; if (!this.closing && !this.win.isDestroyed()) this.send('state', this.state()); if (!this.closing && this.sideOn && this.side) this.side.webContents.send('browser553:ai-page', this.pageInfo()); }, 16);
   }
   state() {
     const a = this.active, wc = a && a.wc, h = wc && wc.navigationHistory;
     return {
+      groups: this.groups, aiside: !!this.sideOn, translated: !!this.active && !!this.ctx.isTranslated?.(this.active.url),
       panes: this.panesShown() ? { mode: this.panes.mode, list: this.paneRects().map((r, i) => ({ id: this.panes.tabs[i].id, ...r })), a: this.panes.a, b: this.panes.b } : null,
-      tabs: this.tabs.map((t) => ({ page: isInternal(t.url) ? new URL(t.url).host : null, split: !!this.panes && this.panes.tabs.includes(t), id: t.id, host: t.url && !isInternal(t.url) ? (URL.canParse(t.url) ? new URL(t.url).hostname : '') : '', waiting: t.loading && !!t.waiting, title: t.title || t.shownUrl || (t.priv ? 'Private tab' : 'New tab'), priv: t.priv, icon: t.icon, ai: !this.isPrivate && this.ctx.mcp?.live?.tab === t, loading: t.loading, pinned: t.pinned, asleep: t.asleep,
+      tabs: this.tabs.map((t) => ({ page: isInternal(t.url) ? new URL(t.url).host : null, split: !!this.panes && this.panes.tabs.includes(t), id: t.id, host: t.url && !isInternal(t.url) ? (URL.canParse(t.url) ? new URL(t.url).hostname : '') : '', waiting: t.loading && !!t.waiting, title: t.title || t.shownUrl || (t.priv ? 'Private tab' : 'New tab'), priv: t.priv, g: t.group || 0, icon: t.icon, ai: !this.isPrivate && this.ctx.mcp?.live?.tab === t, loading: t.loading, pinned: t.pinned, asleep: t.asleep,
         audible: !!t.wc && t.wc.isCurrentlyAudible(), muted: !!t.wc && t.wc.isAudioMuted() })),
-      ai: this.isPrivate ? null : this.ctx.mcp?.view() || null, active: a && a.id, url: a ? a.shownUrl : '', loading: !!a && a.loading, waiting: !!a && a.loading && !!a.waiting, internal: !a || isInternal(a.url),
+      ai: this.isPrivate ? null : this.ctx.mcp?.view() || null, active: a && a.id, url: a ? a.shownUrl : '', loading: !!a && a.loading, noads: this.ctx.settings.data.adblock === 'off' || this.ctx.adPause > Date.now() || (!!a && !isInternal(a.url) && !!this.ctx.adRule?.(a.shownUrl)), waiting: !!a && a.loading && !!a.waiting, internal: !a || isInternal(a.url),
       back: !!h && h.canGoBack(), forward: !!h && h.canGoForward(),
       zoom: wc ? Math.round(wc.getZoomFactor() * 100) : 100, site: a ? (({ name, alias, url, scope, show } = {}) => (name ? { name, alias, url, scope: scope || 'site', show: show !== false, origin: new URL(url).origin } : null))(this.ctx.siteFor(a.shownUrl) || undefined) : null, sound: [...this.ctx.windows].some((w) => w.tabs.some((t) => t.wc && t.wc.isCurrentlyAudible())),
       marked: !!a && this.ctx.bookmarks.data.some((b) => b.url === a.url),
@@ -353,10 +374,12 @@ class Browser553Window {
 
   addTab(o = {}) {
     if (o.priv == null && o.after?.priv && o.url) o = { ...o, priv: true }; // links in a private tab stay private
+    // A link opened from a grouped tab joins its group. A tab you open yourself doesn't.
+    if (o.group === undefined && o.after?.group && (o.url || o.webContents)) o = { ...o, group: o.after.group }; if (o.group && !this.group(o.group)) o = { ...o, group: null };
     const s = this.ctx.settings.data; if (!o.url && !o.webContents) o = { ...o, url: this.ctx.newTabUrl() }; if (!o.after && o.index == null && !o.asleep && s.tabPlace === 'next' && this.active) o = { ...o, after: this.active };
     const t = new Tab(this, o);
     const at = o.index ?? (o.after ? this.tabs.indexOf(o.after) + 1 : this.tabs.length);
-    this.tabs.splice(Math.max(at, this.tabs.filter((x) => x.pinned && x !== t).length * (t.pinned ? 0 : 1)), 0, t);
+    this.tabs.splice(Math.max(at, this.tabs.filter((x) => x.pinned && x !== t).length * (t.pinned ? 0 : 1)), 0, t); if (this.groups.length) this.tidyGroups();
     if (o.active !== false) this.activate(t);
     else if (!o.asleep) t.wake();
     this.changed(); this.ctx.saveSession();
@@ -384,6 +407,9 @@ class Browser553Window {
     }
     this.changed(); this.ctx.saveSession();
   }
+  lastSaves() { return Promise.all(this.tabs.filter((t) => t.wc && isInternal(t.url)).map((t) => lastSave(t.wc))); }
+  // Shows you the tab it is about, then asks.
+  canClose() { const t = this.tabs.find((x) => x.unsaved); if (!t) return true; if (this.active !== t) this.activate(t); return leave(this); }
   removeTab(t) {
     const i = this.tabs.indexOf(t);
     if (i < 0 || this.closing) return;
@@ -391,7 +417,7 @@ class Browser553Window {
     if (this.tabs.length === 1 && this.ctx.settings.data.lastTab === 'newtab' && !/^browser553:\/\/newtab/.test(t.url)) this.addTab({ active: false });
     const mate = this.panes && this.panes.tabs.includes(t) ? this.panes.tabs.find((x) => x !== t) : null; if (mate) this.unsplit(t, true);
     try { if (t.wc && !t.wc.isDestroyed()) t.snapshot(); } catch {}
-    if (!isInternal(t.url) && !t.priv) { this.closed.push({ url: t.url, title: t.title, icon: t.icon, history: t.history, pinned: t.pinned, index: i }); this.closed.splice(0, this.closed.length - 25); }
+    if (!isInternal(t.url) && !t.priv) { this.closed.push({ url: t.url, title: t.title, icon: t.icon, history: t.history, pinned: t.pinned, group: t.group, index: i }); this.closed.splice(0, this.closed.length - 25); }
     if (this.fullscreenTab === t) this.setPageFullscreen(null, false);
     this.tabs.splice(i, 1);
     if (this.active === t) {
@@ -399,7 +425,7 @@ class Browser553Window {
       if (this.tabs.length) this.activate(mate || this.tabs[Math.min(i, this.tabs.length - 1)]);
     }
     t.drop(); if (t.priv) this.ctx.tidyPrivate();
-    if (!this.tabs.length) this.win.close(); else { this.changed(); this.ctx.saveSession(); }
+    if (!this.tabs.length) this.win.close(); else { if (this.groups.length) this.tidyGroups(); this.changed(); this.ctx.saveSession(); }
   }
   reopen() { const c = this.closed.pop(); if (c) this.addTab(c); }
   move(id, to) {
@@ -408,6 +434,9 @@ class Browser553Window {
     const [t] = this.tabs.splice(i, 1), pins = this.tabs.filter((x) => x.pinned).length;
     to = Math.max(t.pinned ? 0 : pins, Math.min(to, t.pinned ? pins : this.tabs.length));
     this.tabs.splice(to, 0, t);
+    // Dropped between two tabs of a group: it joins. Dropped away from its own group: it leaves.
+    const a = this.tabs[to - 1]?.group, b = this.tabs[to + 1]?.group; if (a && a === b) t.group = a; else if (t.group && a !== t.group && b !== t.group) t.group = null;
+    if (this.groups.length) this.tidyGroups();
     this.changed(); this.ctx.saveSession();
   }
   pin(t) { t.pinned = !t.pinned; this.move(t.id, t.pinned ? this.tabs.length : 0); }
@@ -419,6 +448,7 @@ class Browser553Window {
       { label: t.pinned ? 'Unpin' : 'Pin', click: () => this.pin(t) },
       { label: t.wc && t.wc.isAudioMuted() ? 'Unmute' : 'Mute', enabled: !!t.wc, click: () => { t.wc.setAudioMuted(!t.wc.isAudioMuted()); this.changed(); } },
       ...(this.panes && this.panes.tabs.includes(t) ? [{ label: 'Take out of split screen', click: () => this.unsplit(t) }] : t !== this.active ? [{ label: 'Open in split screen', enabled: !this.panes || this.panes.tabs.length < 4, click: () => this.split(t) }] : []),
+      ...(t.pinned ? [] : [{ label: 'Tab group', submenu: this.groupMenu(t) }]),
       { label: 'Put to sleep', enabled: !t.asleep && !this.shown(t), click: () => t.sleep(true) },
       { type: 'separator' },
       { label: 'Reopen closed tab', enabled: this.closed.length > 0, click: () => this.reopen() },
@@ -461,18 +491,31 @@ class Browser553Window {
     if (on ? tab !== this.active : !this.fullscreenTab) return;
     const was = this.fullscreenTab;
     this.fullscreenTab = on ? tab : null;
-    if (on) { this.wasFull = this.win.isFullScreen(); this.win.setFullScreen(true); } else if (!this.wasFull) this.win.setFullScreen(false);
+    // By now Chromium has already made the window full screen, so only F11 tells whether you wanted that before the video.
+    if (on) this.win.setFullScreen(true); else if (!this.userFull) this.win.setFullScreen(false);
     (on ? tab : was).view?.setBorderRadius(on ? 0 : this.ctx.settings.data.radius);
     this.layout();
   }
   layout() {
     if (!this.active || !this.active.view || this.win.isDestroyed()) return;
-    const [width, height] = this.win.getContentSize();
+    const [width, height] = this.win.getContentSize(); if (this.side) { const r = this.sideSlot, on = this.sideOn && !this.fullscreenTab && r && r.width > 40; this.side.setVisible(!!on); if (on) this.side.setBounds(r); }
     if (this.fullscreenTab) { this.win.contentView.addChildView(this.active.view); return this.active.view.setBounds({ x: 0, y: 0, width, height }); }
     if (this.panesShown()) { const r = this.paneRects(); return this.panes.tabs.forEach((t, i) => t.view && t.view.setBounds(r[i])); }
     this.active.view.setBounds(this.slot);
   }
   setSlot(r) { this.slot = Object.fromEntries(['x', 'y', 'width', 'height'].map((k) => [k, Math.max(0, Math.round(+r[k] || 0))])); this.layout(); if (this.panes) this.changed(); }
+
+  // ---- the AI beside the page ----
+  aiSide(on = !this.sideOn, quiet) {
+    if (this.isPrivate) return this.send('toast', 'The AI doesn’t look at private windows'); this.sideOn = on; if (!quiet) this.ctx.set('aiSideOpen', on);
+    if (on && !this.side) {
+      const v = this.side = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'preload-ui.js'), sandbox: true, contextIsolation: true } }), wc = v.webContents; v.setBackgroundColor('#00000000'); v.setBorderRadius(this.ctx.settings.data.radius); v.setVisible(false); this.win.contentView.addChildView(v);
+      wc.setWindowOpenHandler(() => ({ action: 'deny' })); wc.on('will-navigate', (e) => e.preventDefault()); this.ctx.wireShortcuts(wc, this); wc.loadURL('browser553://ai/?side').catch(() => {});
+    }
+    this.changed(); this.layout(); if (on && !quiet) this.side.webContents.focus(); if (!on) this.active?.wc?.focus();
+  }
+  setSideSlot(r) { this.sideSlot = Object.fromEntries(['x', 'y', 'width', 'height'].map((k) => [k, Math.max(0, Math.round(+r[k] || 0))])); this.layout(); }
+  pageInfo() { const t = this.active; return t && !t.hush && isWeb(t.shownUrl) ? { id: t.id, title: t.title || t.shownUrl, url: t.shownUrl, icon: t.icon } : null; }
 
   // Ask the window's own page to open a small panel, since it knows where the buttons are.
   pop(kind, data) { this.send('pop', { kind, data }); }
@@ -535,4 +578,5 @@ class Browser553Window {
   }
   dropBars(tab) { for (const b of this.bars.filter((x) => x.tab === tab && !x.sticky)) this.answer(b.id, null); }
 }
+Object.assign(Browser553Window.prototype, require('./groups').parts);
 module.exports = { Browser553Window, isInternal, isWeb };

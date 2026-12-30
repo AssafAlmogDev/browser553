@@ -68,19 +68,17 @@ function drm() {
   const ask = Navigator.prototype.requestMediaKeySystemAccess; if (!ask) return;
   Navigator.prototype.requestMediaKeySystemAccess = { requestMediaKeySystemAccess(k) { const p = ask.apply(this, arguments); if (/widevine|playready/i.test(k)) p.catch(() => document.dispatchEvent(new CustomEvent('b553-drm'))); return p; } }.requestMediaKeySystemAccess;
 }
-// YouTube sometimes stops sending a video and only says "Experiencing interruptions?". Reloading fixes it, so do that by itself.
+// YouTube sometimes stops sending a video halfway. Asking the player for the same moment again fixes it. The page itself is never
+// reloaded, and a video that is still starting is left alone: without ads, YouTube waits a few seconds first, and asking again restarts that wait.
 function heal() {
-  let last = -1, still = 0, id = '', tries = 0;
+  let last = -1, still = 0, id = '', tries = 0, ran = false;
   setInterval(() => {
+    for (const e of document.querySelectorAll('yt-notification-action-renderer, .ytSnackbarContainerHost')) if (/experiencing interruptions/i.test(e.textContent)) e.style.setProperty('display', 'none', 'important');
     if (!/^\/(watch|shorts)/.test(location.pathname) || document.hidden || !navigator.onLine) { still = 0; return; }
-    const p = document.querySelector('#movie_player'), v = p && p.querySelector('video'); if (!v || !p.getPlayerState || !p.getVideoData) return;
-    const now = p.getVideoData().video_id || ''; if (now !== id) { id = now; tries = 0; still = 0; last = -1; }
-    const t = v.currentTime, st = p.getPlayerState(), bad = !!p.querySelector('.ytp-error') && !/private|unavailable|removed|age/i.test(p.querySelector('.ytp-error').innerText);
-    if ((st === 3 || st === -1 || bad) && t === last && (!v.paused || st === 3 || bad)) still++; else { still = 0; if (t > 3 && st === 1) tries = 0; } last = t;
-    if (still < 6 || tries >= 3) return; still = 0; tries++;
-    if (tries === 1 && p.loadVideoById) { document.dispatchEvent(new CustomEvent('b553-yt', { detail: 'again' })); p.loadVideoById({ videoId: id, startSeconds: Math.floor(t) }); return; }
-    let n = 0; try { n = +sessionStorage.getItem('b553' + id) || 0; if (n >= 2) return; sessionStorage.setItem('b553' + id, n + 1); } catch { return; }
-    document.dispatchEvent(new CustomEvent('b553-yt', { detail: 'reload' })); const u = new URL(location.href); if (t > 5) u.searchParams.set('t', Math.floor(t) + 's'); location.replace(u);
+    const p = document.querySelector('#movie_player'), v = p && p.querySelector('video'); if (!v || !p.getPlayerState || !p.getVideoData || !p.loadVideoById) return;
+    const now = p.getVideoData().video_id || ''; if (now !== id) { id = now; tries = 0; still = 0; last = -1; ran = false; }
+    const t = v.currentTime; if (p.getPlayerState() === 3 && t === last) still++; else { still = 0; if (t > 1 && last >= 0 && t > last) ran = true; } last = t;
+    if (still < (ran ? 15 : 45) || tries >= 1 || !id) return; still = 0; tries++; document.dispatchEvent(new CustomEvent('b553-yt', { detail: 'again' })); p.loadVideoById({ videoId: id, startSeconds: Math.floor(t) });
   }, 1000);
 }
 module.exports = { drm: `(${drm})();`, heal: `(${heal})();`, volume: `(${volume})();`, disguise: (seed) => `(${disguise})(${seed});` };

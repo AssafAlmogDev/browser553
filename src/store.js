@@ -56,6 +56,7 @@ const DEFAULTS = {
   sharedProcesses: true,
   adblock: 'strong',      // off | standard | strong
   adblockOff: [],
+  adAllow: [],            // { site, host }: this one company may load on this one site
   adLists: [],
   hidden: [],             // page parts you chose to hide: { host, sel }
   fingerprint: true,
@@ -90,9 +91,19 @@ const DEFAULTS = {
   shortcuts: null,
   welcomed: false,
   introSeen: false,
+  aiSideOpen: false,
+  aiSideWidth: 380,
+  aiPage: true,           // the AI beside the page gets the page you look at
+  trTo: 'auto',           // the language pages are translated to
+  trAuto: 'ask',          // off | ask | always
+  trSites: [],            // always translated
+  trKnow: ['en'],         // languages you read yourself
+  slowTell: true,
+  updateTell: true,
+  ntRandom: 'off',        // off | patterns | all
   ntHelp: true,           // the introduction and bring-your-data buttons on a new tab
   // --- window and toolbar ---
-  buttons: { pip: true, sound: true, clock: true, split: true, reader: true, tools: true, stats: false, palette: false, home: false, mask: false, puzzle: true, dl: true, named: true, star: true, cookie: true },
+  buttons: { pip: true, sound: true, clock: true, split: true, reader: true, tools: true, stats: false, palette: false, home: false, mask: false, puzzle: true, dl: true, named: true, star: true, cookie: true, shield: true, aiside: true, translate: true },
   uiSize: 100,            // percent
   tabWidth: 216,
   tabClose: 'hover',      // hover | always | never

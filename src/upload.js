@@ -1,7 +1,7 @@
 'use strict';
 // When a website asks for a file, Browser553 shows its own panel first: drop, paste, recent files, or the normal Windows window.
 // The website only ever gets the files you pick, through the same door the normal window uses.
-const fs = require('fs'), path = require('path'), os = require('os'), { randomUUID } = require('crypto'), { dialog, nativeImage } = require('electron');
+const fs = require('fs'), path = require('path'), os = require('os'), { randomUUID } = require('crypto'), { dialog, nativeImage, clipboard } = require('electron');
 const fits = (name, type, accept) => { const l = String(accept || '').toLowerCase().split(',').map((x) => x.trim()).filter(Boolean); if (!l.length || l.includes('*/*')) return true; const n = name.toLowerCase(), t = (type || TYPES[path.extname(n)] || '').toLowerCase(); return l.some((a) => (a.startsWith('.') ? n.endsWith(a) : a.endsWith('/*') ? t.startsWith(a.slice(0, -1)) : t === a)); };
 const TYPES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.bmp': 'image/bmp', '.svg': 'image/svg+xml', '.heic': 'image/heic', '.avif': 'image/avif', '.pdf': 'application/pdf', '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.mkv': 'video/x-matroska', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.m4a': 'audio/mp4', '.ogg': 'audio/ogg', '.txt': 'text/plain', '.csv': 'text/csv', '.md': 'text/markdown', '.html': 'text/html', '.json': 'application/json', '.zip': 'application/zip', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation' };
 module.exports = (ctx, CMD) => {
@@ -29,16 +29,32 @@ module.exports = (ctx, CMD) => {
     job.normal = async () => { const kinds = job.accept.split(',').map((x) => x.trim().toLowerCase()).flatMap((a) => (a.startsWith('.') ? [a.slice(1)] : Object.entries(TYPES).filter(([, t]) => (a.endsWith('/*') ? t.startsWith(a.slice(0, -1)) : t === a)).map(([e]) => e.slice(1)))).filter(Boolean);
       const r = await dialog.showOpenDialog(w.win, { properties: job.folder ? ['openDirectory'] : ['openFile', ...(job.multiple ? ['multiSelections'] : [])], filters: kinds.length ? [{ name: 'Fitting files', extensions: kinds }, { name: 'All files', extensions: ['*'] }] : [] }); if (!r.canceled) await job.send(r.filePaths); };
     if (job.folder && !ctx.testDir) { w.upload = job; const r = await dialog.showOpenDialog(w.win, { properties: ['openDirectory'] }); return r.canceled ? job.cancel() : job.send(r.filePaths); }
-    w.upload = job; w.send('pop', { kind: 'upload', data: { host: job.host, multiple: job.multiple, accept: job.accept, recent: await recent(job) } });
+    w.upload = job; w.send('pop', { kind: 'upload', data: { host: job.host, multiple: job.multiple, accept: job.accept, recent: await recent(job), clip: await peek().catch(() => null) } });
   }
   const thumb = async (p) => { try { if (!/^image|^video|pdf/.test(TYPES[path.extname(p).toLowerCase()] || '')) return ''; return (await nativeImage.createThumbnailFromPath(p, { width: 96, height: 96 })).toDataURL(); } catch { return ''; } };
   const add = async (job, p) => { const s = await fs.promises.stat(p); if (!s.isFile()) throw new Error('That is a folder. Pick files.'); const id = randomUUID(); job.files.set(id, p); return { id, name: path.basename(p), size: s.size, thumb: await thumb(p), fits: fits(p, '', job.accept) }; };
   const recent = async (job) => { const l = ctx.downloads.list.filter((d) => d.state === 'completed' && !d.secret && fits(d.path, '', job.accept) && fs.existsSync(d.path)).slice(0, 6), out = []; for (const d of l) out.push(await add(job, d.path).catch(() => null)); return out.filter(Boolean); };
+  // The clipboard, read by the browser itself: pictures copied from pages, screenshots and files all arrive differently.
+  const board = () => ctx.clipboard || (ctx.testDir ? null : clipboard);
+  const copied = () => { const c = board(); if (!c) return null; try { const p = c.readBuffer('FileNameW').toString('utf16le').split('\0')[0]; if (p && fs.existsSync(p) && fs.statSync(p).isFile()) return { path: p }; } catch {} try { const image = c.readImage(); if (!image.isEmpty()) return { image }; } catch {} try { const src = /<img[^>]+src\s*=\s*["']?([^"'\s>]+)/i.exec(c.readHTML() || '')?.[1]?.replace(/&amp;/g, '&'); if (src && /^(https?:|data:image\/)/i.test(src)) return { src }; } catch {} return null; };
+  const peek = async () => { const x = copied(); if (!x || x.src) return null; if (x.path) return { name: path.basename(x.path), thumb: await thumb(x.path) }; const s = x.image.getSize(); return { name: `${s.width} × ${s.height}`, thumb: (s.width > s.height ? x.image.resize({ width: 200 }) : x.image.resize({ height: 200 })).toDataURL() }; };
+  const stamp = () => 'pasted ' + new Date().toTimeString().slice(0, 8).replace(/:/g, '-');
+  const bytes = async (job, name, type, b) => {
+    if (b.length > 1.5e9) throw new Error('That is too big to paste. Drag the file instead.'); let n = path.basename(String(name || '')).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 120) || 'pasted'; if (!path.extname(n)) n += Object.entries(TYPES).find(([, t]) => t === type)?.[0] || '';
+    // Copied pictures always arrive as PNG. A site that only takes JPG gets a JPG.
+    if (/^image\/(png|bmp)$/.test(type || TYPES[path.extname(n).toLowerCase()]) && !fits(n, type, job.accept) && fits('a.jpg', 'image/jpeg', job.accept)) { const i = nativeImage.createFromBuffer(b); if (!i.isEmpty()) { b = i.toJPEG(93); n = n.replace(/\.\w+$/, '') + '.jpg'; } }
+    const d = path.join(temp(), randomUUID()); await fs.promises.mkdir(d); const p = path.join(d, n); await fs.promises.writeFile(p, b); return add(job, p);
+  };
   const now = (w) => { if (!w.upload) throw new Error('The page isn’t asking for a file any more.'); return w.upload; };
   Object.assign(CMD, {
     uploadPath: (w, p) => add(now(w), String(p)),
-    uploadBytes: async (w, name, type, bytes) => { const job = now(w), b = Buffer.from(bytes); if (b.length > 1.5e9) throw new Error('That is too big to paste. Drag the file instead.'); let n = path.basename(String(name || '')).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 120) || 'pasted'; if (!path.extname(n)) n += Object.entries(TYPES).find(([, t]) => t === type)?.[0] || ''; const d = path.join(temp(), randomUUID()); await fs.promises.mkdir(d); const p = path.join(d, n); await fs.promises.writeFile(p, b); return add(job, p); },
-    uploadSend: (w, ids) => { const job = now(w); return job.send([].concat(ids).map((i) => job.files.get(i)).filter(Boolean)); },
+    uploadBytes: (w, name, type, b) => bytes(now(w), name, type, Buffer.from(b)),
+    uploadClip: async (w) => {
+      const job = now(w), x = copied(); if (!x) throw new Error('There is no picture or file on the clipboard.'); if (x.path) return add(job, x.path); if (x.image) return bytes(job, stamp() + '.png', 'image/png', x.image.toPNG());
+      // Only the address of the picture was copied, so it is fetched the way the page itself would.
+      const r = await (/^data:/i.test(x.src) ? fetch(x.src) : w.active.wc.session.fetch(x.src)).catch(() => null), type = r?.headers.get('content-type')?.split(';')[0] || ''; if (!r?.ok || !type.startsWith('image/')) throw new Error('That picture couldn’t be loaded. Save it first, then drag it here.'); return bytes(job, stamp(), type, Buffer.from(await r.arrayBuffer()));
+    },
+    uploadSend: (w, ids) => { const job = w.upload; if (!job) return; return job.send([].concat(ids).map((i) => job.files.get(i)).filter(Boolean)); },
     uploadNormal: (w) => now(w).normal(), uploadCancel: (w) => w.upload?.cancel(),
   });
 };

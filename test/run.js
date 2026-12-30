@@ -125,8 +125,8 @@ const server = http.createServer((q, r) => { const p = PAGES[q.url.split('?')[0]
   ok('unused tab sleeps', (await note.sleep()) === true && note.asleep); w.activate(note); ok('and wakes with its history', await until(() => note.wc.getURL().endsWith('/note') && note.wc.navigationHistory.canGoBack()));
 
   // import
-  w.open('import/'); ok('import page finds other browsers', await until(() => js(w.active.wc, 'document.querySelectorAll(".bcard").length===2'))); await shot('import'); await js(w.active.wc, '[...document.querySelectorAll(".bcard")].find((b) => !/fox/i.test(b.dataset.id)).click()'); ok('and what is in them', await until(() => js(w.active.wc, 'document.querySelector("#scan").textContent.includes("2 found")'))); await shot('import2');
-  { await js(w.active.wc, 'P=null;passwords([]);document.querySelector("#pw .main").click()'); await until(() => js(w.active.wc, '!!document.querySelector("#pw ol")')); await sleep(300); const f = path.join(process.env.BROWSER553_DOWNLOADS, 'Google Passwords.csv'); fs.writeFileSync(f, 'name,url,username,password\nx,https://pw.example/,me,abc12\n'); ok('exported passwords are picked up by themselves', await until(() => js(w.active.wc, 'document.body.innerText.includes("1 password saved")'), 8000)); await shot('import-pw'); await js(w.active.wc, '[...document.querySelectorAll("button")].find((b) => b.textContent.startsWith("Delete Google")).click()'); ok('and the file can be deleted', await until(() => !fs.existsSync(f))); }
+  w.open('import/'); ok('import page finds other browsers', await until(() => js(w.active.wc, 'document.querySelectorAll(".bcard[data-id]").length===2'))); await shot('import'); await js(w.active.wc, '[...document.querySelectorAll(".bcard[data-id]")].find((b) => !/fox/i.test(b.dataset.id)).click()'); ok('and what is in them', await until(() => js(w.active.wc, 'document.querySelector("#scan").textContent.includes("2 found")'))); await shot('import2');
+  { await js(w.active.wc, 'P=null;passwords([],[],"google")'); await until(() => js(w.active.wc, '!!document.querySelector("#pw ol")')); await sleep(300); const f = path.join(process.env.BROWSER553_DOWNLOADS, 'Google Passwords.csv'); fs.writeFileSync(f, 'name,url,username,password\nx,https://pw.example/,me,abc12\n'); ok('exported passwords are picked up by themselves', await until(() => js(w.active.wc, 'document.body.innerText.includes("1 password saved")'), 8000)); await shot('import-pw'); await js(w.active.wc, '[...document.querySelectorAll("button")].find((b) => b.textContent.startsWith("Delete Google")).click()'); ok('and the file can be deleted', await until(() => !fs.existsSync(f))); }
   const r = await CMD.importFrom(w, (await CMD.importScan()).find((x) => !x.fox).id, { bookmarks: true, history: true, extensions: true, siteData: true });
   ok('bookmarks import', r.bookmarks.n === 2 && ctx.bookmarks.data[1].folder === 'Work'); const hh = ctx.history.recent('hist.example')[0]; ok('history import', r.history.n === 1 && hh.visits === 9 && new Date(hh.last).getFullYear() === 2025, JSON.stringify([r.history, hh]));
   ok('missing extension is reported, not hidden', r.extensions.failed.length === 1, JSON.stringify(r.extensions)); ok('site data is staged', fs.existsSync(path.join(tmp, 'data/pending-site-data/Local Storage/leveldb/marker.txt')), JSON.stringify(r.siteData));
@@ -238,6 +238,8 @@ const server = http.createServer((q, r) => { const p = PAGES[q.url.split('?')[0]
 
   const kit = { w, ui, ctx, CMD, js, ok, until, sleep, shot, go, base, PAGES, saveSettings, tmp, toUrl };
   if (['window', 'sets', 'pages', 'files', 'ai', 'desk'].includes(part)) await require('./new')[part](kit);
+
+  if (['groups', 'side', 'first'].includes(part)) await require('./side')[part](kit);
 
   if (process.env.PROBE) await require(process.env.PROBE)(kit);
 

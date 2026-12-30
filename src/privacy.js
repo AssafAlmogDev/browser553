@@ -6,7 +6,7 @@ const crypto = require('crypto');
 const { Worker } = require('worker_threads');
 const { app, ipcMain } = require('electron');
 const { parse } = require('tldts-experimental');
-const shield = require('./page-shield');
+const shield = require('./page-shield'), youtube = require('./yt-rules');
 const { file } = require('./store');
 
 // google.co.il, google.de and so on belong with google.com.
@@ -27,27 +27,33 @@ module.exports = function setup(ctx) {
   const httpAllowed = new Set(), upgraded = new Map(), stopped = new Map(), plainOk = (h) => httpAllowed.has(h) || S().httpTrusted.includes(h);
   const topOf = (d) => { try { return (d.frame && d.frame.top && d.frame.top.url) || (d.webContents && !d.webContents.isDestroyed() && d.webContents.getURL()) || ''; } catch { return ''; } };
   const off = (key, url) => S()[key].includes(hostname(url));
-  const adsOn = (url) => S().adblock !== 'off' && !!ctx.blocker && !off('adblockOff', url);
+  // Turned off for example.com also means www.example.com.
+  const adRule = ctx.adRule = (url) => { const h = hostname(url); return S().adblockOff.find((d) => h === d || h.endsWith('.' + d)) || ''; };
+  const adsOn = (url) => S().adblock !== 'off' && !!ctx.blocker && !adRule(url) && !(ctx.adPause > Date.now());
+  const allowed = (top, url) => { const l = S().adAllow; if (!l.length) return false; const a = domain(top) || hostname(top), b = domain(url) || hostname(url); return l.some((x) => x.site === a && x.host === b); };
   let kit;
 
   async function load(force) {
     if (S().adblock === 'off') return;
     kit = kit || require('@ghostery/adblocker');
-    const level = S().adblock, cache = file(`adblock-${level}-2.bin`);
+    const level = S().adblock, cache = file(`adblock-${level}-3.bin`), older = file(`adblock-${level}-2.bin`);
     if (ctx.blocker && ctx.blockerLevel === level && !force) return;
     const lists = [...(level === 'strong' ? [...kit.fullLists, ...EXTRA] : kit.adsAndTrackingLists), ...S().adLists];
-    const engine = async () => kit.FiltersEngine.deserialize(await fs.promises.readFile(cache));
-    const stale = force || !fs.existsSync(cache) || Date.now() - fs.statSync(cache).mtimeMs > 2 * 86400e3;
+    const use = (e) => { if (S().adblock === level) { ctx.blocker = e; ctx.blockerLevel = level; } }; // you may have picked another level meanwhile
+    const engine = async (from = cache) => kit.FiltersEngine.deserialize(await fs.promises.readFile(from));
+    const stale = force || !fs.existsSync(cache) || Date.now() - fs.statSync(cache).mtimeMs > 86400e3;
     // Start with yesterday's lists at once, then refresh in the background.
-    if (fs.existsSync(cache) && !force) { try { ctx.blocker = await engine(); ctx.blockerLevel = level; } catch (e) { console.error('Ad list cache:', e.message); } }
-    if (stale || !ctx.blocker) { try { await refresh(lists, cache); ctx.blocker = await engine(); ctx.blockerLevel = level; } catch (e) { console.error('Ad lists could not be updated:', e.message); } }
+    if (!fs.existsSync(cache) && fs.existsSync(older)) fs.renameSync(older, cache + '.old'); const start = fs.existsSync(cache) ? cache : cache + '.old';
+    if (fs.existsSync(start) && !force) { try { use(await engine(start)); } catch (e) { console.error('Ad list cache:', e.message); } }
+    if (stale || !ctx.blocker) { try { await refresh(lists, cache); fs.rmSync(cache + '.old', { force: true }); use(await engine()); } catch (e) { console.error('Ad lists could not be updated:', e.message); } }
   }
   // Building the lists takes seconds, so it happens in a separate process. Pages keep loading meanwhile.
   async function refresh(lists, cache) {
+    const own = (await Promise.all(youtube.SOURCES.map((u) => getList(u).catch(() => '')))).map(youtube.rules), fresh = own[0].length > 3 ? own.flat() : [];
     const w = new Worker(path.join(__dirname, 'lists-worker.js'), { workerData: { lists } });
     try {
       const bytes = await new Promise((ok, no) => {
-        w.on('message', async (m) => { if (m.done) return ok(m.done); const text = await getList(m.url).catch((e) => { console.error('Ad list:', e.message); return null; }); try { w.postMessage({ id: m.id, text }); } catch {} });
+        w.on('message', async (m) => { if (m.done) return ok(m.done); let text = await getList(m.url).catch((e) => { console.error('Ad list:', e.message); return null; }); if (text && fresh.length && /ublock-origin\/(quick-fixes|filters)\.txt$/.test(m.url)) text = youtube.without(text) + (/quick-fixes/.test(m.url) ? '\n' + fresh.join('\n') : ''); try { w.postMessage({ id: m.id, text }); } catch {} });
         w.once('error', no); w.once('exit', (c) => no(new Error('stopped ' + c)));
       });
       await fs.promises.writeFile(cache + '.tmp', bytes); await fs.promises.rename(cache + '.tmp', cache);
@@ -58,7 +64,7 @@ module.exports = function setup(ctx) {
     let source = ''; try { source = (d.resourceType === 'subFrame' ? topOf(d) : d.frame && d.frame.url) || ''; } catch {}
     return kit.Request.fromRawDetails({ requestId: String(d.id), sourceUrl: /^http/.test(source) ? source : d.referrer || topOf(d), type: d.resourceType || 'other', url: d.url });
   };
-  const count = (d) => { ctx.blocked = (ctx.blocked || 0) + 1; const t = d.webContents && ctx.tabs.get(d.webContents.id); if (t) t.blocked = (t.blocked || 0) + 1; };
+  const count = (d) => { ctx.blocked = (ctx.blocked || 0) + 1; const t = d.webContents && ctx.tabs.get(d.webContents.id); if (t) { t.blocked = (t.blocked || 0) + 1; const h = domain(d.url) || hostname(d.url), m = t.blocks = t.blocks || new Map(); if (m.has(h) || m.size < 300) m.set(h, (m.get(h) || 0) + 1); } };
 
   function clean(url) {
     if (!url.includes('?')) return url;
@@ -83,7 +89,7 @@ module.exports = function setup(ctx) {
           return cb(url === d.url ? {} : { redirectURL: url });
         }
         const top = topOf(d);
-        if (!adsOn(top) || /^(chrome-extension|browser553):/.test(top)) return cb({});
+        if (!adsOn(top) || /^(chrome-extension|browser553):/.test(top) || allowed(top, d.url)) return cb({});
         const { redirect, match } = ctx.blocker.match(request(d));
         if (redirect) { count(d); return cb({ redirectURL: redirect.dataUrl }); }
         if (match) { count(d); return cb({ cancel: true }); }
@@ -124,6 +130,7 @@ module.exports = function setup(ctx) {
     });
   }
 
+  const together = (l) => `\n(()=>{const B553S={p:{}},B553G={};${[...new Set(l)].map((s) => `\ntry{((scriptletGlobals)=>{${s.replace(/if\(safeSelf\.safe\)return safeSelf\.safe;/g, 'if(B553S.safe)return B553S.safe;').replace(/\bsafeSelf\.safe\b/g, 'B553S.safe').replace(/\bproxyApplyFn\.(?=[a-zA-Z])/g, 'B553S.p.')}\n})(B553G)}catch{}`).join('')}\n})();`;
   const cosmetics = (url, extra) => ctx.blocker.getCosmeticsFilters({ url, hostname: hostname(url), domain: domain(url), getBaseRules: false, getInjectionRules: false, getExtendedRules: false, getRulesFromHostname: false, getRulesFromDOM: false, ...extra });
   ipcMain.on('browser553:shield', (e, href) => {
     const out = { css: '', code: shield.volume + shield.drm };
@@ -139,8 +146,9 @@ module.exports = function setup(ctx) {
         const c = cosmetics(href, { getInjectionRules: true, getRulesFromHostname: true, getBaseRules: href !== top });
         if (c.active !== false) {
           out.css = c.styles;
-          // Each script gets its own scope. Sharing one made them collide and break sites such as YouTube.
-          for (const s of new Set(c.scripts)) out.code += `\ntry{(()=>{${s}\n})()}catch{}`;
+          // Each script gets its own scope, so they can't collide. What they all need, the browser's own untouched functions, is shared:
+          // when each kept its own copy, every script ran the ones before it twice, and YouTube froze for many seconds.
+          if (c.scripts.length) out.code += together(c.scripts);
         }
         out.css += S().hidden.filter((x) => x.host === hostname(page)).map((x) => `${x.sel}{display:none!important}`).join('\n');
       }
@@ -155,5 +163,6 @@ module.exports = function setup(ctx) {
   });
   // Did this page fail because it only exists without encryption? Then the warning is shown instead of an error.
   const plainOnly = (id, url, code) => { const s = stopped.get(id); if (code === -20 && s) { stopped.delete(id); return s; } if (!S().httpWarn || !url.startsWith('https:')) return null; const h = hostname(url); return Date.now() - (upgraded.get(h) || 0) < 60000 && ([-100, -101, -102, -107, -118, -310, -324].includes(code) || (code <= -200 && code > -300)) ? 'http:' + url.slice(6) : null; };
-  return { load, guard, clean, domain, hostname, isLocal, httpAllowed, plainOnly };
+  const listsAt = () => { try { return fs.statSync(file(`adblock-${S().adblock}-3.bin`)).mtimeMs; } catch { return 0; } };
+  return { listsAt, load, guard, clean, domain, hostname, isLocal, httpAllowed, plainOnly };
 };

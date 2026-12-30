@@ -1,33 +1,43 @@
 <div align="center">
 
-<img src="ui/icon.png" width="96" alt="">
+<img src="ui/icon.png" width="96" alt="Browser553 logo">
 
-# Browser553
+# Browser553: a free, open source web browser for Windows
 
-**A soft, fast Windows browser that you can change in every way.**
+**Fast, private and yours to change, with an ad blocker, tab groups, page translation and an AI that runs on your own PC.**
 
-Free and open source. No account, no tracking, nothing sent to us.
+Built on Chromium, so websites work as you expect. No account, no tracking, nothing sent to us.
 
-### [⬇ Download for Windows](https://github.com/AssafAlmogDev/browser553/releases/latest)
+### [⬇ Download the browser for Windows](https://github.com/AssafAlmogDev/browser553/releases/latest)
 
 Unpack `release.zip`, then run `Install.cmd`. No administrator rights needed.
 
-<img src="docs/home.png" width="900" alt="The new tab page in a pink theme">
+<img src="docs/home.png" width="900" alt="The Browser553 web browser on Windows with its new tab page in a pink theme">
 
 </div>
 
 ## Features
 
-### ✨ Your own AI, on your PC
-Give it a goal and watch it work step by step: use websites, make checklists, notes and files, draw charts, or run commands you allow. It finds Ollama, LM Studio and model files you already have, or recommends and downloads a free model that fits your PC. It asks before it sends, buys or deletes anything.
+### ✨ An AI beside the page
+Press `Alt+S`. It sees the page you're on, so you can ask about it, have it translated, or give it a job: *sort my tabs*, *write a document with a cake recipe*, *open this site and let me sign in, then go on*. It asks before it sends, buys or deletes anything.
 
-<img src="docs/ai.png" width="800" alt="The AI working through a plan beside the page it opened">
+The AI runs on your PC, with Ollama, LM Studio or a model file you already have. No model yet? It recommends a free one that fits your computer.
+
+<img src="docs/side.png" width="800" alt="Browser with a local AI sidebar beside a web page, and tabs sorted into coloured groups">
 
 The website in this picture is made up.
 
+### 🗂 Tab groups, only if you want them
+Right-click a tab to make a group with a name and a colour, or let the browser sort all your tabs in one click. Prefer vertical tabs? Put them on the side.
+
+### 🌍 Translate a whole page
+One click opens the page in your language through Google Translate. It can also ask, or do it by itself, on pages in a language you don't read.
+
+### 🐢 Find the slow tab
+See how much processor and memory every tab uses, and put the greedy one to sleep.
 
 ### 🎨 Make it yours
-Pick a theme or make your own. Change the tabs, buttons, fonts, shortcuts and night mode.
+Over 260 themes and complete looks, from a grey 1995 office to a green 1983 screen. Make your own, get a random background on every new tab, and change the tabs, buttons, fonts and shortcuts.
 
 <img src="docs/themes.png" width="800" alt="The theme gallery">
 
@@ -36,8 +46,8 @@ Split the screen with `Ctrl+\`. Pop any video out into its own small window with
 
 <img src="docs/split.png" width="800" alt="Two pages side by side">
 
-### 🔒 Private when you want it
-Blocks ads and trackers, and disguises your fingerprint. **Really private** turns on all the strict options with one switch.
+### 🔒 Private, with a built-in ad blocker
+Blocks ads and trackers without an extension, and disguises your fingerprint. **Really private** turns on all the strict options with one switch.
 
 <img src="docs/privacy.png" width="800" alt="The privacy settings">
 
@@ -57,12 +67,12 @@ Draw, write, highlight, sign, cover things up, and move or remove pages.
 <img src="docs/pdf.png" width="800" alt="Drawing and writing on a PDF">
 
 ### 📥 Bring your data
-A short introduction shows you around, then helps you move sign-ins, passwords and bookmarks from your other browser. With Brave and Edge the sign-ins come over by themselves.
+A short introduction shows you around, then helps you move sign-ins, passwords and bookmarks from your other browser. With Brave and Edge the sign-ins come over by themselves, in the background.
 
 <img src="docs/intro.png" width="800" alt="The animated introduction">
 
 ### 🧰 Tools built in
-Paint that tidies your shapes, notebook, checklists, calendar, calculators with graphs, a recorder, QR codes and more.
+Paint that tidies your shapes, documents, notebook, checklists, calendar, calculators with graphs, a recorder, QR codes and more.
 
 <img src="docs/tools.png" width="800" alt="The tools menu">
 
@@ -85,7 +95,9 @@ Press `Ctrl+K` and type what you want. Shortcuts work on Hebrew and other keyboa
 | 🕶 **Private tabs** | One switch on a new tab makes just that tab private |
 | 🏷 **Your own addresses** | Type `game` to open a website, a file, or your own program |
 | ⚠ **Not secure** | Warns you before pages without encryption |
-| 🤖 **AI apps (MCP)** | Off by default. Watch what the AI does, and take over at any time |
+| 🤖 **AI apps (MCP server)** | Lets any AI app that supports MCP use the browser. Off by default. Watch it, and take over at any time |
+| 🔄 **Updates** | Tells you about a new version and installs it if you say yes |
+| 🧩 **Extensions** | Adds many extensions made for Chrome |
 
 ## Install
 
@@ -103,6 +115,8 @@ The app isn't signed, so Windows may warn you the first time.
 |---|---|
 | `Ctrl+K` | Command palette |
 | `Ctrl+\` | Split screen |
+| `Alt+S` | AI beside the page |
+| `Alt+T` | Translate this page |
 | `Ctrl+Shift+Y` | AI |
 | `Alt+A` | AI on top of everything |
 | `Alt+P` | Pop out video |
@@ -115,13 +129,24 @@ You can change the shortcuts in Settings.
 
 ## Good to know
 
-- **Netflix, Spotify and Disney+** open in Edge, Chrome or Brave, because they need a paid licence.
+- **Paid streaming sites** open in Edge, Chrome or Brave, because they need a paid licence.
 - **Google** can refuse sign-in from browsers it doesn't know. Sign in with your usual browser, then use Import.
+- **Translating** sends the page's address to Google. Pages behind a sign-in can't be translated.
 - **Torrents** show your IP address to the people sharing.
 - **Privacy protection** makes you harder to follow, not invisible. If being identified would be dangerous, use the official Tor Browser.
 - **The AI** is only as clever as the model your PC can run. Small models make mistakes, so check important things.
 - **Converting video** needs ffmpeg on the PC.
 - **Coupon codes** come from the web and may be old. Some shops block price checks.
+
+## Questions
+
+**Is it really free and open source?** Yes. The code is here under the MIT licence, and there are no ads or paid extras.
+
+**Which Windows does it need?** 64-bit Windows 10 or 11.
+
+**Can I move from another browser?** Yes. It brings bookmarks, history, passwords and sign-ins from Chrome, Edge, Brave, Firefox and others.
+
+**Does the AI send my pages anywhere?** No. It only talks to a model on your PC or your own network.
 
 <details>
 <summary><b>For developers</b></summary>

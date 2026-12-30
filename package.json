@@ -1,8 +1,8 @@
 {
   "name": "browser553",
   "productName": "Browser553",
-  "version": "2.1.1",
-  "description": "A soft, fast, themeable browser",
+  "version": "2.2.0",
+  "description": "Free, open source web browser for Windows with an ad blocker, tab groups, page translation and a local AI",
   "main": "src/main.js",
   "private": true,
   "license": "MIT",
