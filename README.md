@@ -97,7 +97,8 @@ Press `Ctrl+K` and type what you want. Shortcuts work on Hebrew and other keyboa
 | 🕶 **Private tabs** | One switch on a new tab makes just that tab private |
 | 🏷 **Your own addresses** | Type `game` to open a website, a file, or your own program |
 | ⚠ **Not secure** | Warns you before pages without encryption |
-| 🤖 **AI apps (MCP server)** | Lets any AI app that supports MCP use the browser. Off by default. Watch it, and take over at any time |
+| 🤖 **AI apps (MCP server)** | Lets Claude Code, Codex or any AI app that supports MCP use the browser. Off by default. Watch it, and take over at any time |
+| 🔑 **Online AI, if you want** | Add your own key for Groq, OpenAI, Anthropic, Gemini and others. This is not private, and the browser says so. Without a key, the AI stays on your PC |
 | 🔄 **Updates** | Tells you about a new version, downloads it by itself, or stays quiet. You choose |
 | 🕵️ **AI detector** | Right-click a picture or selected text to check if AI made it. Runs on your PC. A guess, not proof, and text is English only |
 | 🧩 **Extensions** | Adds many extensions made for Chrome |

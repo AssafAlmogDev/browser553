@@ -1,7 +1,7 @@
 'use strict';
 // Everything added in version 2: commands for the interface, the right-click menu, and saving pages and pictures in any format.
 const fs = require('fs'), path = require('path'), os = require('os'), { fileURLToPath } = require('url'), { randomUUID } = require('crypto');
-const { app, screen, dialog, shell, clipboard, Menu, safeStorage, ClipboardItem } = require('electron'), { uninstallExtension } = require('electron-chrome-web-store');
+const { app, screen, dialog, shell, clipboard, Menu, safeStorage, ClipboardItem, nativeImage } = require('electron'), { uninstallExtension } = require('electron-chrome-web-store');
 const protect = require('./protect'), stats = require('./stats'), backup = require('./backup'), system = require('./system'), { pip } = require('./pip'), { kindOf, extOf, ffmpeg, untar, freeName, TO, RISKY } = require('./files');
 const READABILITY = path.join(__dirname, 'readability.txt'); let readability;
 
@@ -39,6 +39,14 @@ module.exports = (ctx, CMD, x) => {
 ;const d=document.cloneNode(true);const a=new Readability(d,{charThreshold:200}).parse();return a&&{title:a.title,byline:a.byline,content:a.content,site:a.siteName,lang:a.lang||document.documentElement.lang,dir:a.dir||getComputedStyle(document.documentElement).direction,length:a.length,date:a.publishedTime}})()`); };
   const place = async (w, name, ask) => { const to = ctx.downloads.free(name); if (!ask && !settings().downloadAsk || ctx.testDir) return to; const r = await dialog.showSaveDialog(w.win, { defaultPath: to }); return r.canceled ? null : r.filePath; };
   const note = (p) => { ctx.downloads.list.unshift({ id: Date.now() + Math.random(), at: Date.now(), name: path.basename(p), path: p, state: 'completed', got: fs.statSync(p).size, total: fs.statSync(p).size, parts: 1, quiet: true }); ctx.downloads.push(true); return p; };
+  // What you see, or the page from top to bottom.
+  const picture = async (wc, whole) => { if (!whole) return (await wc.capturePage()).toPNG(); const had = wc.debugger.isAttached(); if (!had) wc.debugger.attach('1.3'); try { const { cssContentSize: s } = await wc.debugger.sendCommand('Page.getLayoutMetrics'); const r = await wc.debugger.sendCommand('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width: Math.ceil(s.width), height: Math.min(16000, Math.ceil(s.height)), scale: 1 } }); return Buffer.from(r.data, 'base64'); } finally { if (!had) wc.debugger.detach(); } };
+  // Takes the picture first, then you choose: copy it, save it or draw on it.
+  ctx.takeShot = async (w, whole) => {
+    const t = w.active; w.hideOverlay(); let b; try { if (!whole) await new Promise((r) => setTimeout(r, 120)); b = await picture(t.wc, whole); } catch { return toast(w, 'This page can’t be photographed.'); }
+    const im = nativeImage.createFromBuffer(b), z = im.getSize(); if (im.isEmpty()) return toast(w, 'This page can’t be photographed.'); w.shot = { b, name: (t.title || 'page').replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').trim().slice(0, 80) || 'page' }; const small = im.resize(z.width / z.height > 1 ? { width: Math.min(720, z.width) } : { height: Math.min(520, z.height) });
+    w.pop('shot', { pic: small.toDataURL(), size: `${z.width} × ${z.height}`, whole: !!whole });
+  };
   ctx.savePage = async (t, type, seen) => {
     const { win: w } = t, wc = t.wc; if (!wc) return null; const base = (t.title || 'page').replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90) || 'page';
     try {
@@ -47,8 +55,7 @@ module.exports = (ctx, CMD, x) => {
       else if (type === 'html') await wc.savePage(to, 'HTMLComplete'); else if (type === 'mhtml') await wc.savePage(to, 'MHTML');
       else if (type === 'txt') await fs.promises.writeFile(to, await wc.mainFrame.executeJavaScript('document.body.innerText'));
       else if (type === 'md') { const a = await article(t), md = await wc.mainFrame.executeJavaScript(`(${toMarkdown})(${JSON.stringify(a ? a.content : '')})`); await fs.promises.writeFile(to, `# ${a ? a.title : t.title}\n\n${t.url}\n\n${md}\n`); }
-      else if (type === 'png' && seen) await fs.promises.writeFile(to, (await wc.capturePage()).toPNG());
-      else if (type === 'png') { const had = wc.debugger.isAttached(); if (!had) wc.debugger.attach('1.3'); try { const { cssContentSize: s } = await wc.debugger.sendCommand('Page.getLayoutMetrics'); const r = await wc.debugger.sendCommand('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width: Math.ceil(s.width), height: Math.min(16000, Math.ceil(s.height)), scale: 1 } }); await fs.promises.writeFile(to, Buffer.from(r.data, 'base64')); } finally { if (!had) wc.debugger.detach(); } }
+      else if (type === 'png') await fs.promises.writeFile(to, await picture(wc, !seen));
       note(to); toast(w, 'Saved ' + path.basename(to)); return to;
     } catch (e) { toast(w, 'Could not save it: ' + e.message.slice(0, 80)); return null; }
   };
@@ -204,6 +211,9 @@ module.exports = (ctx, CMD, x) => {
     mcp: () => ctx.mcp.info(), mcpKey: () => { ctx.mcp.newToken(); return ctx.mcp.info(); },
     icsSave: async (w) => { const to = await place(w, 'Browser553 calendar.ics', true); if (to) await fs.promises.writeFile(to, ctx.planner.ics()); return !!to; }, icsLoad: async (w) => { const r = await dialog.showOpenDialog(w.win, { filters: [{ name: 'Calendar', extensions: ['ics'] }], properties: ['openFile'] }); return r.canceled ? null : ctx.planner.do('import', { text: await fs.promises.readFile(r.filePaths[0], 'utf8') }).n; },
     // --- calendar inside other pages, clipboard ---
+    shotTake: (w, whole) => ctx.takeShot(w, !!whole), shotCopy: async (w) => { if (!w.shot) return; await (ctx.shotCopy || ((b) => clipboard.write([new ClipboardItem({ 'image/png': new Blob([b], { type: 'image/png' }) })])))(w.shot.b); w.hideOverlay(); toast(w, 'Copied. Paste it anywhere with Ctrl+V'); },
+    shotSave: async (w) => { const s = w.shot; if (!s) return; const to = await place(w, s.name + '.png'); if (!to) return; await fs.promises.writeFile(to, s.b); note(to); w.hideOverlay(); toast(w, 'Saved ' + path.basename(to)); },
+    shotPaint: async (w) => { const s = w.shot; if (!s) return; const dir = path.join(os.tmpdir(), 'browser553'); await fs.promises.mkdir(dir, { recursive: true }); const p = path.join(dir, randomUUID().slice(0, 8) + '-' + s.name.replace(/[^\w.-]/g, '_').slice(0, 50) + '.png'); await fs.promises.writeFile(p, s.b); w.hideOverlay(); w.addTab({ url: 'browser553://paint/?f=' + ctx.files.add(p), after: w.active }); },
     paste: async () => { for (const i of await clipboard.read()) { const t = i.types.find((k) => /^image\//.test(k)); if (t) return Buffer.from(await (await i.getType(t)).arrayBuffer()); } return null; }, copyPng: (_w, b) => clipboard.write([new ClipboardItem({ 'image/png': new Blob([Buffer.from(b)], { type: 'image/png' }) })]), lock: () => new Promise((r) => require('child_process').execFile('rundll32.exe', ['user32.dll,LockWorkStation'], () => r())),
   });
   const wasExt = CMD.extensions; CMD.extensions = () => wasExt().map((e) => ({ ...e, dev: settings().devExts.some((d) => path.resolve(d) === path.resolve(ctx.extSeen.data[e.id]?.path || '')) }));

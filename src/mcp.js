@@ -89,18 +89,30 @@ class Mcp {
   newToken() { this.s.mcpToken = crypto.randomBytes(24).toString('base64url'); this.ctx.settings.save(); return this.s.mcpToken; }
   info() {
     const url = `http://127.0.0.1:${this.s.mcpPort}/mcp`, key = this.s.mcpToken;
-    return { on: !!this.server, error: this.error || null, url, key, json: JSON.stringify({ mcpServers: { browser553: { type: 'http', url, headers: { Authorization: 'Bearer ' + key } } } }, null, 2), log: this.log.slice(0, 30), how: `You can use my web browser (Browser553) through an MCP server running on this computer.
+    return { on: !!this.server, error: this.error || null, url, key, json: JSON.stringify({ mcpServers: { browser553: { type: 'http', url, headers: { Authorization: 'Bearer ' + key } } } }, null, 2), claude: `claude mcp add --transport http browser553 ${url} --header "Authorization: Bearer ${key}"`, codex: `[mcp_servers.browser553]\nurl = "${url}"\nhttp_headers = { Authorization = "Bearer ${key}" }`, log: this.log.slice(0, 30), how: `Please use my web browser, Browser553, for everything you do on the web. It is open on this computer, and I want to watch you search, click and type in it live. Don't use another browser or your own web search for this.
 
+It is an MCP server:
 Address: ${url}
 Type: Streamable HTTP
 Header: Authorization: Bearer ${key}
 
-This works with any AI app or script that supports MCP (Model Context Protocol). Add it the way your app adds an MCP server:
-- If your app has a form or a command for it: use the address, the type and the header above. Any name is fine, such as browser553.
-- If your app has a JSON settings file for MCP servers and supports web addresses:
+Connect in the first way that works for you, without asking me to do it:
+1. You can run commands (Claude Code, Codex and others): start right now, without installing anything or restarting. Each action is one web request. In PowerShell:
+$h = @{ Authorization = 'Bearer ${key}'; Accept = 'application/json, text/event-stream' }
+function Use-Browser($tool, $with = @{}) { $b = @{ jsonrpc = '2.0'; id = 1; method = 'tools/call'; params = @{ name = $tool; arguments = $with } } | ConvertTo-Json -Depth 9; (Invoke-RestMethod '${url}' -Method Post -Headers $h -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($b))).result.content.text }
+Use-Browser 'web_search' @{ query = 'weather today' }
+Use-Browser 'read_page'
+The method tools/list tells you what every action needs.
+2. To have it in every chat, add it once. It works from the next chat:
+- Claude Code: claude mcp add --transport http browser553 ${url} --header "Authorization: Bearer ${key}"
+- Codex: add this to the file .codex/config.toml in the user folder:
+  [mcp_servers.browser553]
+  url = "${url}"
+  http_headers = { Authorization = "Bearer ${key}" }
+3. Apps with a JSON file for MCP servers:
   {"mcpServers":{"browser553":{"type":"http","url":"${url}","headers":{"Authorization":"Bearer ${key}"}}}}
-  Some apps call the list "servers", or use "streamable-http" or "serverUrl" instead. Check your app’s own help.
-- If your app can only start programs (needs Node.js):
+  Some apps call the list "servers", or use "streamable-http" or "serverUrl" instead.
+4. Apps that can only start programs (needs Node.js):
   {"mcpServers":{"browser553":{"command":"npx","args":["-y","mcp-remote","${url}","--header","Authorization:\${AUTH}"],"env":{"AUTH":"Bearer ${key}"}}}}
 
 What you can do: ${this.tools().map((t) => t.name).join(', ')}.

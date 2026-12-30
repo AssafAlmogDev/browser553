@@ -7,3 +7,4 @@ errors.log
 *.zip
 /release/
 /Browser553/
+latest.json

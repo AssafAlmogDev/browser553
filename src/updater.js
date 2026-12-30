@@ -1,7 +1,7 @@
 'use strict';
 // New versions of Browser553 itself. It only asks GitHub which version is newest, and you choose in the settings what happens then.
 const fs = require('fs'), path = require('path'), crypto = require('crypto'), { execFile } = require('child_process'), { app, shell } = require('electron'), { file } = require('./store');
-const REPO = 'AssafAlmogDev/browser553', API = `https://api.github.com/repos/${REPO}/releases/latest`, PAGE = `https://github.com/${REPO}/releases/latest`, newer = (a, b) => a.localeCompare(b, undefined, { numeric: true }) > 0;
+const REPO = 'AssafAlmogDev/browser553', API = `https://api.github.com/repos/${REPO}/releases/latest`, INFO = `https://github.com/${REPO}/releases/latest/download/latest.json`, PAGE = `https://github.com/${REPO}/releases/latest`, newer = (a, b) => a.localeCompare(b, undefined, { numeric: true }) > 0;
 const POWER = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe'), b64 = (s) => Buffer.from(s, 'utf16le').toString('base64');
 // Runs a script that outlives the browser. Windows ignores a script started without any console, and ends one started normally together with
 // the browser. So a first one, with a hidden console, starts the second one, and only when that has worked does the browser close.
@@ -11,11 +11,18 @@ module.exports = (ctx, CMD, { broadcast, root, saveSettings }) => {
   const can = () => app.isPackaged && path.resolve(exe).toLowerCase() === path.resolve(home).toLowerCase(), now = () => ctx.updateNow || app.getVersion(), busy = () => !!job && ['loading', 'checking', 'unpacking'].includes(job.state);
   const view = () => ({ current: now(), v: st().app?.v || null, newer: !!st().app && newer(st().app.v, now()), notes: st().app?.notes || '', size: st().app?.size || 0, can: ctx.canUpdate ?? can(), ignored: st().appSkip === st().app?.v, mode: S().updateMode, checked: st().appChecked || 0, job: job && { state: job.state, got: job.got, size: job.size, speed: job.speed || 0, error: job.error, atClose: job.atClose } });
   const tell = () => broadcast('app-update', view()), get = (u, o) => (ctx.updateFetch || ((...a) => ctx.session.fetch(...a)))(u, o);
+  const ZIP = (v) => `https://github.com/${REPO}/releases/download/v${v}/release.zip`, isV = (v) => /^\d+\.\d+\.\d+$/.test(v);
+  // A small file next to each release says what is new. GitHub's own API is only the second choice: it allows 60 questions an hour for a whole internet connection.
+  async function newest() {
+    try { const r = await get(INFO, { cache: 'no-store' }); if (r.ok) { const d = await r.json(); if (isV(d.v) && /^[0-9a-f]{64}$/.test(d.hash) && d.size > 0) return { v: d.v, notes: String(d.notes || '').slice(0, 6000), url: ZIP(d.v), size: +d.size, hash: d.hash }; } } catch {}
+    let r; try { r = await get(API, { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' }); } catch { return { error: 'Could not check. Are you online?' }; }
+    if (r.status === 403 || r.status === 429) { const m = Math.ceil((+r.headers.get('x-ratelimit-reset') * 1000 - Date.now()) / 60000); return { error: `GitHub is busy with your internet connection. Try again in ${m > 1 && m <= 60 ? m + ' minutes' : 'a few minutes'}, or open GitHub.` }; } if (!r.ok) return { error: 'GitHub didn’t answer. Try again later, or open GitHub.' };
+    const d = await r.json(), v = String(d.tag_name || '').replace(/^v/, ''), a = (d.assets || []).find((x) => /^(release|Browser553-[\d.]+)\.zip$/.test(x.name)); if (!isV(v)) return {}; const ok = a && a.browser_download_url.startsWith(`https://github.com/${REPO}/releases/download/`) && /^sha256:[0-9a-f]{64}$/.test(a.digest || '');
+    return { v, notes: String(d.body || '').slice(0, 6000), url: ok ? a.browser_download_url : null, size: ok ? a.size : 0, hash: ok ? a.digest.slice(7) : null };
+  }
   async function check(force) {
     if (force || Date.now() - (st().appChecked || 0) > S().updateEvery * 3600e3 - 60000) {
-      let r; try { r = await get(API, { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' }); } catch { return { ...view(), error: 'Could not check. Are you online?' }; } if (!r.ok) return { ...view(), error: 'GitHub didn’t answer. Try again later.' };
-      const d = await r.json(), v = String(d.tag_name || '').replace(/^v/, ''), a = (d.assets || []).find((x) => /^(release|Browser553-[\d.]+)\.zip$/.test(x.name)); if (!/^\d+\.\d+\.\d+$/.test(v)) return view();
-      const ok = a && a.browser_download_url.startsWith(`https://github.com/${REPO}/releases/download/`) && /^sha256:[0-9a-f]{64}$/.test(a.digest || ''); if (job && st().app?.v !== v && !busy()) await drop(); st().app = { v, notes: String(d.body || '').slice(0, 6000), url: ok ? a.browser_download_url : null, size: ok ? a.size : 0, hash: ok ? a.digest.slice(7) : null }; st().appChecked = Date.now(); ctx.updates.save(); tell();
+      const n = await newest(); if (n.error) return { ...view(), error: n.error }; if (!n.v) return view(); if (job && st().app?.v !== n.v && !busy()) await drop(); st().app = n; st().appChecked = Date.now(); ctx.updates.save(); tell();
     } return view();
   }
   const drop = async () => { job = null; waiting = false; st().ready = null; ctx.updates.save(); await fs.promises.rm(dir(), { recursive: true, force: true }).catch(() => {}); };

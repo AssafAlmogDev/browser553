@@ -1,7 +1,7 @@
 'use strict';
-// Finds and runs AI models on this PC. Nothing here talks to a cloud service: it uses AI apps you already have,
-// or model files with the free llama.cpp engine, which can use graphics cards from NVIDIA, AMD and Intel.
-const fs = require('fs'), path = require('path'), os = require('os'), net = require('net'), crypto = require('crypto'), { spawn, execFile } = require('child_process');
+// Finds and runs AI models on this PC: AI apps you already have, or model files with the free llama.cpp engine,
+// which can use graphics cards from NVIDIA, AMD and Intel. Online services are only used if you add your own key for one.
+const fs = require('fs'), path = require('path'), os = require('os'), net = require('net'), crypto = require('crypto'), { spawn, execFile } = require('child_process'), { safeStorage } = require('electron');
 const { untar } = require('./files');
 const GB = 1e9, env = (k) => process.env[k] || '', home = (...p) => path.join(os.homedir(), ...p);
 const run = (f, a, ms = 8000) => new Promise((r) => execFile(f, a, { windowsHide: true, timeout: ms, maxBuffer: 5e6 }, (e, o) => r(e ? '' : String(o))));
@@ -28,11 +28,33 @@ const nearby = (u) => { try { const x = new URL(u), h = x.hostname; return /^htt
 const niceName = (f) => path.basename(f).replace(/\.gguf$/i, '').replace(/-0000\d-of-\d+$/, '');
 const freePort = () => new Promise((ok, no) => { const s = net.createServer(); s.once('error', no); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)); }); });
 
+// Online services that speak the same language. Chats with these leave the PC, and the page says so.
+const CLOUD = { groq: ['Groq', 'https://api.groq.com/openai/v1', 'https://console.groq.com/keys'], openai: ['OpenAI', 'https://api.openai.com/v1', 'https://platform.openai.com/api-keys'], anthropic: ['Anthropic', 'https://api.anthropic.com/v1', 'https://console.anthropic.com/settings/keys'], gemini: ['Google Gemini', 'https://generativelanguage.googleapis.com/v1beta/openai', 'https://aistudio.google.com/apikey'], openrouter: ['OpenRouter', 'https://openrouter.ai/api/v1', 'https://openrouter.ai/keys'], mistral: ['Mistral', 'https://api.mistral.ai/v1', 'https://console.mistral.ai/api-keys'], deepseek: ['DeepSeek', 'https://api.deepseek.com/v1', 'https://platform.deepseek.com/api_keys'], xai: ['xAI', 'https://api.x.ai/v1', 'https://console.x.ai'], cerebras: ['Cerebras', 'https://api.cerebras.ai/v1', 'https://cloud.cerebras.ai'] };
+const NOCHAT = /embed|whisper|tts|speech|audio|transcri|guard|moderation|dall-e|image|imagen|veo|sora|rerank|ocr|realtime|orpheus/i;
 class Llm {
   constructor(ctx, dir) { this.ctx = ctx; this.dir = dir; this.jobs = new Map(); this.found = null; this.noTools = new Set(); this.can = new Map(); }
   get s() { return this.ctx.settings.data; }
   get models() { return this.s.aiModelDir || path.join(this.dir, 'models'); }
   get exe() { return this.engineExe || path.join(this.dir, 'engine-' + ENGINE.build, 'llama-server.exe'); }
+  // ---- your own keys for online services, encrypted for this Windows account. Pages only learn which ones exist ----
+  get keyFile() { return path.join(path.dirname(this.dir), 'ai-keys.bin'); }
+  get keys() { if (!this.kept) { this.kept = {}; try { if (fs.existsSync(this.keyFile)) this.kept = JSON.parse(safeStorage.decryptString(fs.readFileSync(this.keyFile))); } catch {} } return this.kept; }
+  saveKeys() { if (!Object.keys(this.keys).length) return fs.rmSync(this.keyFile, { force: true }); if (!safeStorage.isEncryptionAvailable()) throw new Error('Windows encryption is unavailable, so the key can’t be kept safely.'); fs.writeFileSync(this.keyFile + '.tmp', safeStorage.encryptString(JSON.stringify(this.keys))); fs.renameSync(this.keyFile + '.tmp', this.keyFile); }
+  cloudList() { return Object.entries(CLOUD).map(([id, [name, , site]]) => ({ id, name, site, have: !!this.keys[id] })); }
+  // Goes the same way as your browsing, so a hidden IP address stays hidden, and without any cookies.
+  cloudFetch(u, o) { return (this.testCloud || ((a, b) => this.ctx.session.fetch(a, b)))(u, { ...o, credentials: 'omit' }); }
+  heads(id, key) { return { Authorization: 'Bearer ' + key, ...(id === 'anthropic' ? { 'x-api-key': key, 'anthropic-version': '2023-06-01' } : {}) }; }
+  async cloudModels(id, k) {
+    const r = await this.cloudFetch(k.url + '/models', { headers: this.heads(id, k.key), redirect: 'error', signal: AbortSignal.timeout(12000) }).catch(() => { throw new Error(`${k.name} didn’t answer. Are you online?`); }); if (r.status === 401 || r.status === 403 || (r.status === 400 && id === 'gemini')) throw new Error(`${k.name} doesn’t accept this key.`); if (!r.ok) throw new Error(`${k.name} answered ${r.status}.`);
+    const l = (await r.json()).data; if (!Array.isArray(l)) throw new Error('That address doesn’t work like an AI service.'); return l.filter((m) => m?.id && !NOCHAT.test(m.id)).map((m) => ({ id: String(m.id), name: String(m.id).replace(/^models\//, '') })).sort((a, b) => a.name.localeCompare(b.name));
+  }
+  async addKey(id, key, at) {
+    key = String(key || '').trim(); if (!/^[\x21-\x7e]{8,400}$/.test(key)) throw new Error('That doesn’t look like a key.'); let k;
+    if (id === 'own') { let u; try { u = new URL(String(at).trim()); } catch { throw new Error('Write the full address, such as https://api.example.com/v1.'); } if (u.protocol !== 'https:' || u.username || u.search) throw new Error('The address has to start with https://, so nobody can read your key on the way.'); id = 'own-' + u.host; k = { name: u.host, url: u.href.replace(/\/+$/, ''), key }; }
+    else { if (!Object.hasOwn(CLOUD, id)) throw new Error('Unknown service.'); k = { name: CLOUD[id][0], url: CLOUD[id][1], key }; }
+    const models = await this.cloudModels(id, k); if (id === 'openrouter') { const r = await this.cloudFetch(k.url + '/key', { headers: this.heads(id, key), signal: AbortSignal.timeout(12000) }).catch(() => null); if (r && r.status === 401) throw new Error('OpenRouter doesn’t accept this key.'); } if (!models.length) throw new Error('This service has no chat models for you.'); this.keys[id] = k; this.saveKeys(); return this.scan();
+  }
+  dropKey(id) { delete this.keys[id]; this.saveKeys(); if (this.s.aiModel?.source === 'cloud:' + id) this.ctx.set('aiModel', null); return this.scan(); }
   // ---- this PC ----
   async hardware() {
     if (this.hw) return this.hw; const cards = [];
@@ -77,9 +99,10 @@ class Llm {
       try { const l = (await this.get(at + '/v1/models')).data; if (!Array.isArray(l)) return; add({ id: at, name, kind: 'openai', url: at, on: true, models: l.filter((m) => !/embed/i.test(m.id)).map((m) => ({ id: String(m.id), name: niceName(String(m.id)) })) }); }
       catch { if (name === 'LM Studio' && this.lmsExe()) add({ id: at, name, kind: 'openai', url: at, on: false, start: true, models: [] }); }
     });
-    const files = this.files(whole); await Promise.all([ollama, ...apps]); const f = await files; const card = (await this.hardware().catch(() => null))?.gpu?.memory || 0; for (const x of src) for (const m of x.models) if (m.size && m.size > Math.max(card * 1.6, 3e9)) m.slow = true;
+    const online = Object.entries(this.keys).map(async ([id, k]) => { try { add({ id: 'cloud:' + id, key: id, name: k.name, kind: 'cloud', on: true, models: await this.cloudModels(id, k) }); } catch (e) { add({ id: 'cloud:' + id, key: id, name: k.name, kind: 'cloud', on: false, error: e.message, models: [] }); } });
+    const files = this.files(whole); await Promise.all([ollama, ...apps, ...online]); const f = await files; const card = (await this.hardware().catch(() => null))?.gpu?.memory || 0; for (const x of src) for (const m of x.models) if (m.size && m.size > Math.max(card * 1.6, 3e9)) m.slow = true;
     if (f.length) add({ id: 'file', name: 'Model files', kind: 'file', on: true, models: f });
-    const order = ['ollama', 'openai', 'file']; src.sort((a, b) => b.on - a.on || order.indexOf(a.kind) - order.indexOf(b.kind)); return (this.found = src);
+    const order = ['ollama', 'openai', 'file', 'cloud']; src.sort((a, b) => b.on - a.on || order.indexOf(a.kind) - order.indexOf(b.kind)); return (this.found = src);
   }
   async files(whole) {
     const out = new Map(), skip = /^(windows|\$recycle\.bin|system volume information|node_modules|\.git|winsxs|programdata\\package cache)$/i; let seen = 0;
@@ -106,18 +129,19 @@ class Llm {
   async fetchFile(id, name, url, to, size, sha) {
     if (this.jobs.get(id)?.view.state === 'loading') return this.jobs.get(id).done;
     const stop = new AbortController(), view = { state: 'loading', name, got: 0, size, speed: 0 }, job = { view, stop }; this.jobs.set(id, job); const tell = () => this.ctx.broadcast('ai-jobs', { id, ...view }, 'ai');
+    view.starting = true; tell(); // the page shows it right away, before the server has answered
     job.done = (async () => {
       const part = to + '.part'; await fs.promises.mkdir(path.dirname(to), { recursive: true }); let have = (await fs.promises.stat(part).catch(() => null))?.size || 0; if (have > size) { await fs.promises.rm(part); have = 0; }
       const room = await fs.promises.statfs(path.dirname(to)); if (room.bavail * room.bsize < size - have + 0.5 * GB) throw new Error(`There isn’t enough room on ${path.parse(to).root.slice(0, 2)}. Choose another folder for models first.`);
       const hash = crypto.createHash('sha256'); if (have) for await (const d of fs.createReadStream(part)) hash.update(d); view.got = have;
       if (have < size) {
         const r = await fetch(url, { headers: have ? { Range: `bytes=${have}-` } : {}, signal: stop.signal }); if (!r.ok) throw new Error('The download server answered ' + r.status + '.'); if (have && r.status !== 206) throw new Error('The download couldn’t continue. Delete it and start again.');
-        const f = await fs.promises.open(part, have ? 'a' : 'w'); let last = Date.now(), was = have;
-        try { for await (const d of r.body) { await f.write(d); hash.update(d); view.got += d.length; if (view.got > size) throw new Error('The file is bigger than it should be.'); const now = Date.now(); if (now - last > 700) { view.speed = ((view.got - was) / (now - last)) * 1000; was = view.got; last = now; tell(); } } } finally { await f.close(); }
+        const f = await fs.promises.open(part, have ? 'a' : 'w'); let last = 0, was = have; view.starting = false;
+        try { for await (const d of r.body) { await f.write(d); hash.update(d); view.got += d.length; if (view.got > size) throw new Error('The file is bigger than it should be.'); const now = Date.now(); if (now - last > 400) { if (last) view.speed = ((view.got - was) / (now - last)) * 1000; was = view.got; last = now; tell(); } } } finally { await f.close(); }
       }
-      view.state = 'checking'; tell(); if (view.got !== size || hash.digest('hex') !== sha) { await fs.promises.rm(part, { force: true }); throw new Error('The file arrived damaged, so it was deleted. Try again.'); }
+      view.state = 'checking'; view.starting = false; tell(); if (view.got !== size || hash.digest('hex') !== sha) { await fs.promises.rm(part, { force: true }); throw new Error('The file arrived damaged, so it was deleted. Try again.'); }
       await fs.promises.rename(part, to); view.state = 'done'; tell(); return to;
-    })().catch((e) => { view.state = stop.signal.aborted ? 'paused' : 'failed'; view.error = stop.signal.aborted ? '' : e.message; tell(); if (!stop.signal.aborted) throw e; });
+    })().catch((e) => { view.starting = false; view.state = stop.signal.aborted ? 'paused' : 'failed'; view.error = stop.signal.aborted ? '' : e.message; tell(); if (!stop.signal.aborted) throw e; });
     return job.done;
   }
   async download(id) {
@@ -158,6 +182,7 @@ class Llm {
         const sv = this.server; await new Promise((r) => setTimeout(r, 300)); if (signal?.aborted || this.noGpu || !this.s.aiGpu || !sv || (sv.proc.exitCode === null && !/device lost|DeviceLost/i.test(sv.log))) throw e; this.noGpu = true; this.unload(); on('state', 'The graphics card stopped answering, so the processor takes over'); return go();
       }
     }
+    if (pick.source.startsWith('cloud:')) { const id = pick.source.slice(6), k = this.keys[id]; if (!k) throw new Error('The key for this service is gone. Choose another AI model.'); return this.withTools(pick, messages, tools, (m, t) => this.openai(k.url, pick.model, m, t, { signal, on, think, limit, told: tools, cloud: { id, ...k } })); }
     let src = (this.found || (await this.scan())).find((x) => x.id === pick.source); if (!src?.on) { await this.scan(); src = this.found.find((x) => x.id === pick.source); if (src?.start && !src.on) { on('state', 'Starting ' + src.name); await this.start(src.id); src = this.found.find((x) => x.id === pick.source); } } if (!src?.on) throw new Error('That AI app isn’t running.');
     return this.withTools(pick, messages, tools, (m, t) => (src.kind === 'ollama' ? this.native(src.url, pick.model, m, t, { signal, on, think, limit, told: tools }) : this.openai(src.url, pick.model, m, t, { signal, on, think, limit, told: tools })));
   }
@@ -169,8 +194,9 @@ class Llm {
     const plain = messages.map((m) => (m.role === 'system' ? { ...m, content: m.content + how } : m.role === 'tool' ? { role: 'user', content: `Result of ${m.name}:\n${m.content}` } : m.tool_calls ? { role: 'assistant', content: (m.content || '') + m.tool_calls.map((c) => `\n<tool_call>{"name":"${c.function.name}","arguments":${c.function.arguments}}</tool_call>`).join('') } : m));
     if (plain[0]?.role !== 'system') plain.unshift({ role: 'system', content: how.trim() }); return go(plain);
   }
-  async post(url, body, signal, key) {
-    const r = await fetch(url, { method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json', ...(key ? { Authorization: 'Bearer ' + key } : {}) }, body: JSON.stringify(body), signal }).catch((e) => { if (signal?.aborted) throw e; throw new Error('The AI model stopped answering.'); });
+  async post(url, body, signal, key, cloud) {
+    const o = { method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json', ...(cloud ? this.heads(cloud.id, cloud.key) : key ? { Authorization: 'Bearer ' + key } : {}) }, body: JSON.stringify(body), signal }, r = await (cloud ? this.cloudFetch(url, o) : fetch(url, o)).catch((e) => { if (signal?.aborted) throw e; throw new Error(cloud ? `${cloud.name} didn’t answer. Are you online?` : 'The AI model stopped answering.'); });
+    if (cloud && (r.status === 401 || r.status === 403)) throw new Error(`${cloud.name} doesn’t accept your key any more. Add it again under “Choose a model”.`); if (cloud && r.status === 429) throw new Error(`You reached the limit of your ${cloud.name} account. Wait a little, or choose another model.`);
     if (!r.ok) { const t = await r.text(); let m = t; try { const j = JSON.parse(t); m = j.error?.message || j.error || t; } catch {} m = String(m).slice(0, 300); throw new Error(/context|exceed.*(size|length)/i.test(m) ? 'This chat got too long for the model. Start a new chat, or choose a longer memory in the AI settings.' : m || 'The AI model answered ' + r.status); } return r;
   }
   async native(url, model, messages, tools, { signal, on, think, limit, told }) {
@@ -184,8 +210,10 @@ class Llm {
     const out = reader(on, tools || told), calls = []; await lines(r.body, (l) => { const j = JSON.parse(l); if (j.error) throw new Error(j.error); const m = j.message || {}; if (m.thinking) on('think', m.thinking); const full = m.content && out.push(m.content); for (const c of m.tool_calls || []) calls.push({ name: c.function.name, args: c.function.arguments || {} }); if (full) return true; if (j.done && j.eval_count) on('speed', j.eval_count / (j.eval_duration / 1e9)); });
     return out.end(calls);
   }
-  async openai(url, model, messages, tools, { signal, on, key, think, own, limit, told }) {
-    const r = await this.post(url + '/v1/chat/completions', { model, messages, ...(tools ? { tools } : {}), stream: true, ...(limit ? { max_tokens: limit } : {}), temperature: this.s.aiTemp, ...(own ? { chat_template_kwargs: { enable_thinking: think }, cache_prompt: true } : {}) }, signal, key);
+  async openai(url, model, messages, tools, { signal, on, key, think, own, limit, told, cloud }) {
+    const body = { model, messages, ...(tools ? { tools } : {}), stream: true, ...(limit ? { max_tokens: limit } : {}), temperature: this.s.aiTemp, ...(own ? { chat_template_kwargs: { enable_thinking: think }, cache_prompt: true } : {}) }, send = () => this.post(url + (cloud ? '' : '/v1') + '/chat/completions', body, signal, key, cloud);
+    // Some online models refuse these two settings.
+    const r = await send().catch((e) => { if (!cloud || !/temperature|max_tokens/i.test(e.message)) throw e; delete body.temperature; delete body.max_tokens; return send(); });
     const out = reader(on, tools || told), part = []; await lines(r.body, (l) => {
       if (!l.startsWith('data:')) return; l = l.slice(5).trim(); if (l === '[DONE]') return; const j = JSON.parse(l); if (j.error) throw new Error(j.error.message || String(j.error)); if (j.timings?.predicted_per_second) on('speed', j.timings.predicted_per_second); const d = j.choices?.[0]?.delta; if (!d) return;
       if (d.reasoning_content || d.reasoning) on('think', d.reasoning_content || d.reasoning); const full = d.content && out.push(d.content); for (const c of d.tool_calls || []) { const p = (part[c.index || 0] = part[c.index || 0] || { name: '', args: '' }); if (c.function?.name) p.name += c.function.name; if (c.function?.arguments) p.args += c.function.arguments; } if (full) return true;
@@ -234,4 +262,4 @@ function reader(on, tools) {
 }
 // A model with fewer than 2 billion parameters: it answers simple questions, but gets lost in long tasks.
 const tiny = (name) => { const m = /(?:^|[^a-z0-9.])(\d+(?:\.\d+)?)\s?(b|m)(?![a-z0-9])/i.exec(String(name || '').split(/[\\/]/).pop()); return !!m && (m[2].toLowerCase() === 'm' || +m[1] < 2); };
-module.exports = { Llm, MODELS, ENGINE, nearby, reader, tiny };
+module.exports = { Llm, CLOUD, MODELS, ENGINE, nearby, reader, tiny };

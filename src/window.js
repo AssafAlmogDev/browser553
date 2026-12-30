@@ -158,10 +158,10 @@ class Tab {
       if (!/^(https?|about|blob|data|chrome-extension):/i.test(url) && url !== '') return { action: 'deny' };
       if (ctx.isProtected(url)) { win.addTab({ url, after: this, active: !behind }); return { action: 'deny' }; }
       if (disposition === 'new-window' && features && !behind) {
-        return { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, icon: ctx.icon, webPreferences: win.tabPrefs(this.priv) } };
+        return { action: 'allow', outlivesOpener: true, overrideBrowserWindowOptions: { autoHideMenuBar: true, icon: ctx.icon, webPreferences: win.tabPrefs(this.priv) } };
       }
       return {
-        action: 'allow',
+        action: 'allow', outlivesOpener: true, // or closing this page would close the new one too
         createWindow: (opts) => {
           const t = win.addTab({ url, webContents: opts.webContents, after: this, active: !behind });
           t.wake();
@@ -306,7 +306,7 @@ const leave = (w) => dialog.showMessageBoxSync(w.win, { type: 'question', button
 // These appear without taking the keyboard away from what you are doing.
 const QUIET = new Set(['suggest', 'zoom', 'tabcard', 'ring']);
 // Stays open while you fetch a file from another window or from the clipboard history.
-const STAY = new Set(['upload', 'share', 'update', 'detect']);
+const STAY = new Set(['upload', 'share', 'update', 'detect', 'shot']);
 
 class Browser553Window {
   constructor(ctx, { isPrivate = false, tor = false, bounds, show = true } = {}) {
@@ -424,6 +424,7 @@ class Browser553Window {
       this.active = null;
       if (this.tabs.length) this.activate(mate || this.tabs[Math.min(i, this.tabs.length - 1)]);
     }
+    else if (mate) this.layout(); // the tabs that were next to it take its place
     t.drop(); if (t.priv) this.ctx.tidyPrivate();
     if (!this.tabs.length) this.win.close(); else { if (this.groups.length) this.tidyGroups(); this.changed(); this.ctx.saveSession(); }
   }
@@ -555,7 +556,7 @@ class Browser553Window {
   }
   hideOverlay() {
     if (!this.overlayKind) return; const was = this.overlayKind;
-    this.overlayKind = null; if (was === 'upload') this.upload?.cancel(); if (was === 'share') this.share?.(null);
+    this.overlayKind = null; if (was === 'shot') this.shot = null; if (was === 'upload') this.upload?.cancel(); if (was === 'share') this.share?.(null);
     this.overlay.setVisible(false); this.overlay.webContents.send('browser553:overlay-off');
     this.send('overlay-hidden');
   }
