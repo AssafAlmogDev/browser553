@@ -56,7 +56,7 @@ app.userAgentFallback = app.userAgentFallback.replace(/\s(Electron|Browser553|br
 protocol.registerSchemesAsPrivileged([{ scheme: 'browser553', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }]);
 
 if (blocked) app.whenReady().then(() => { if (!process.env.BROWSER553_APPDATA) dialog.showErrorBox('Close the old browser first', 'Mallow is still open. Close it, then open Browser553 again so your settings and sign-ins move over.'); app.exit(5); });
-else if (!app.requestSingleInstanceLock()) { app.quit(); } else {
+else if (!app.requestSingleInstanceLock() || require('./updater').swapping(app.getPath('userData'))) { app.quit(); } else {
   try { importer.applySiteData('browser553'); } catch (e) { console.error('Site data import:', e); }
   app.whenReady().then(start);
 }

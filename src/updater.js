@@ -39,11 +39,12 @@ module.exports = (ctx, CMD, { broadcast, root, saveSettings }) => {
     } catch (e) { const end = sig.aborted; await drop(); if (!end) job = { state: 'failed', error: e.message, got: 0, size: u.size }; tell(); return false; }
   }
   const whole = () => ['Browser553/Browser553.exe', 'install.ps1'].every((f) => fs.existsSync(path.join(dir(), f)));
+  // If the browser is opened and closed again meanwhile, two of these can wait at once: they take turns, and the second finds nothing left to do.
   // The new version can only take its place once this one has closed. A small script waits for that. The file "go" tells it what to do then:
   // open: install and open the browser again. quiet: only install. No file: nothing.
   async function atClose(how) {
     await fs.promises.writeFile(go(), how); if (job) job.atClose = true; if (waiting) return; const to = dir();
-    const q = (s) => `'${String(s).replace(/'/g, "''")}'`, ps = `$ErrorActionPreference='SilentlyContinue'; $exe=${q(home)}; $go=${q(go())}; Wait-Process -Id ${process.pid}; for($i=0;$i -lt 240;$i++){ if(-not (Get-Process Browser553 | Where-Object { $_.Path -eq $exe })){break}; Start-Sleep -Milliseconds 500 }; if(-not (Test-Path $go)){exit}; $how=[IO.File]::ReadAllText($go); Remove-Item $go; & ${q(POWER)} -NoProfile -ExecutionPolicy Bypass -File ${q(path.join(to, 'install.ps1'))} -From ${q(path.join(to, 'Browser553'))}${root ? ' -Project ' + q(root) : ''}; if($how -eq 'open'){Start-Process $exe}`;
+    const q = (s) => `'${String(s).replace(/'/g, "''")}'`, ps = `$ErrorActionPreference='SilentlyContinue'; $exe=${q(home)}; $go=${q(go())}; Wait-Process -Id ${process.pid}; $m=New-Object Threading.Mutex($false,'Browser553Swap'); try{ if(-not $m.WaitOne(300000)){exit} }catch{}; for($i=0;$i -lt 240;$i++){ if(-not (Get-Process Browser553 | Where-Object { $_.Path -eq $exe })){break}; Start-Sleep -Milliseconds 500 }; if(Get-Process Browser553 | Where-Object { $_.Path -eq $exe }){exit}; if(-not (Test-Path $go)){exit}; $how=[IO.File]::ReadAllText($go); Remove-Item $go; & ${q(POWER)} -NoProfile -ExecutionPolicy Bypass -File ${q(path.join(to, 'install.ps1'))} -From ${q(path.join(to, 'Browser553'))}${root ? ' -Project ' + q(root) : ''}; if($how -eq 'open'){Start-Process $exe}`;
     waiting = true; if (ctx.updateRun) return ctx.updateRun(to, how); try { await after(ps); } catch (e) { waiting = false; if (job) job.atClose = false; await fs.promises.rm(go(), { force: true }); throw e; }
   }
   const offer = (w, more = {}) => { w = w || ctx.normalWindow(); if (w) w.pop('update', { ...view(), ...more }); };
@@ -69,3 +70,5 @@ module.exports = (ctx, CMD, { broadcast, root, saveSettings }) => {
   });
 };
 module.exports.after = after;
+// Opened by hand while an update is about to take this version's place: step aside, the new one opens by itself in a moment.
+module.exports.swapping = (data) => { try { const f = path.join(data, 'update', 'go'); return fs.readFileSync(f, 'utf8') === 'open' && Date.now() - fs.statSync(f).mtimeMs < 45000; } catch { return false; } };

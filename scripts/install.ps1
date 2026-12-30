@@ -14,6 +14,9 @@ if ($Uninstall) {
   Write-Host 'Browser553 was removed. Your data is still in %APPDATA%\Browser553.'; exit 0
 }
 if (-not (Test-Path (Join-Path $From 'Browser553.exe'))) { Write-Host "Browser553.exe was not found in $From"; exit 1 }
+# One at a time: two installers would take the new files away from each other.
+$turn = New-Object Threading.Mutex($false, 'Browser553Install'); try { [void]$turn.WaitOne(120000) } catch {}
+if (Get-Process Browser553 -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }) { Write-Host 'Close Browser553 first, then run this again.'; exit 1 }
 $new = $to + '.new'; if (Test-Path $new) { Remove-Item $new -Recurse -Force }
 New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
 Copy-Item $From $new -Recurse
@@ -21,7 +24,8 @@ if ($Project) { [IO.File]::WriteAllText((Join-Path $new 'resources\update-root.j
 Copy-Item $PSCommandPath (Join-Path $new 'install.ps1')
 # Moved aside in one step, so an old version that is still open is never left half deleted.
 $old = $to + '.old'; if (Test-Path $old) { Remove-Item $old -Recurse -Force }
-if (Test-Path $to) { Move-Item $to $old }
+# A virus scanner can hold a file for a moment, so try for a while.
+for ($i = 0; (Test-Path $to); $i++) { try { Move-Item $to $old; break } catch { if ($i -ge 40) { throw }; Start-Sleep -Milliseconds 500 } }
 try { Move-Item $new $to } catch { if (Test-Path $old) { Move-Item $old $to }; throw }
 if (Test-Path $old) { Remove-Item $old -Recurse -Force -ErrorAction SilentlyContinue }
 $sh = New-Object -ComObject WScript.Shell
