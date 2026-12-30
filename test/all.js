@@ -1,6 +1,6 @@
 // Runs the independent parts of the test at the same time, invisibly and without sound.
 const path = require('path'), quiet = require('./quiet');
-const parts = process.argv.slice(2).length ? process.argv.slice(2) : ['window', 'sets', 'pages', 'files', 'ai', 'desk', 'groups', 'side', 'first', 'browse', 'look', 'data', 'tools', 'net', 'google', 'online', 'youtube'];
+const parts = process.argv.slice(2).length ? process.argv.slice(2) : ['window', 'sets', 'pages', 'files', 'ai', 'desk', 'groups', 'side', 'first', 'drag', 'browse', 'look', 'data', 'tools', 'net', 'google', 'online', 'youtube'];
 const run = (PART) => new Promise((done) => {
   const t = Date.now(); let out = '';
   const p = quiet(path.join(__dirname, 'run.js'), { PART });

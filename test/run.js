@@ -239,7 +239,7 @@ const server = http.createServer((q, r) => { const p = PAGES[q.url.split('?')[0]
   const kit = { w, ui, ctx, CMD, js, ok, until, sleep, shot, go, base, PAGES, saveSettings, tmp, toUrl };
   if (['window', 'sets', 'pages', 'files', 'ai', 'desk'].includes(part)) await require('./new')[part](kit);
 
-  if (['groups', 'side', 'first'].includes(part)) await require('./side')[part](kit);
+  if (['groups', 'side', 'first', 'drag'].includes(part)) await require('./side')[part](kit);
 
   if (process.env.PROBE) await require(process.env.PROBE)(kit);
 

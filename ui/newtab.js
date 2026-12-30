@@ -18,7 +18,7 @@ eng.onchange = () => { call('save', { search: eng.value }); q.focus(); };
 async function tiles() {
   const all = (await call('newtab')).top, top = S.shortcuts ? all : all.slice(0, S.ntTiles);
   const save = (l) => call('save', { shortcuts: l }).then(tiles);
-  const add = h('button', { className: 'tl', onclick: () => form(add) }, h('span', { className: 'fav letter' }, '+'), h('span', {}, 'Add a site'));
+  const add = h('button', { className: 'tl add', onclick: () => form(add) }, h('span', { className: 'fav letter' }, '+'), h('span', {}, 'Add a site'));
   const form = (at) => {
     const i = h('input', { className: 'field', placeholder: 'website.com', 'aria-label': 'Website address', style: { width: '100%' } });
     const f = h('form', { onsubmit: (e) => { e.preventDefault(); let u; try { u = new URL(/^https?:/.test(i.value) ? i.value : 'https://' + i.value.trim()); } catch { return; } save([...top, { url: u.href, title: hostOf(u.href), icon: u.origin + '/favicon.ico' }]); } }, i);
@@ -33,10 +33,12 @@ browser553.on('planner', () => ready.then(events));
 ready.then(tiles).then(events);
 // Makes only this tab private.
 ready.then(() => call('tabPrivate')).then((x) => { const l = $('#pv'), e = $('input', l); l.hidden = x.window; e.checked = x.on; l.classList.toggle('on', x.on); e.onchange = () => call('tabPrivate', e.checked); });
+// Everything that isn't for searching waits behind one button.
+{ const d = $('#dots'), m = $('#menu'), show = (on) => { m.hidden = !on; d.ariaExpanded = String(on); }; d.onclick = () => { show(m.hidden); if (!m.hidden) $('button', m).focus(); }; m.addEventListener('click', (e) => { if (e.target.closest('button') && !e.target.closest('#dice')) show(false); }); document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#more')) show(false); }); addEventListener('blur', () => show(false)); document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !m.hidden) { show(false); d.focus(); } }); }
 $('#bring').onclick = () => call('open', 'import/'); $('#intro').onclick = () => call('open', 'welcome/'); onSettings(() => { $('#help').hidden = S.ntHelp === false; });
 // A different background on every new tab, if you like that. Only this page changes, not your theme.
 let mix = null; const roll = (all) => { let was = ''; try { was = localStorage.mix || ''; } catch {} const l = Themes.PATTERNS.map(([k]) => k).filter((k) => k !== 'none' && k !== was && k !== mix?.p), p = l[Math.floor(Math.random() * l.length)], dark = Themes.isDark(Themes.find(S)), t = Themes.themes.filter((x) => Themes.isDark(x) === dark); try { localStorage.mix = p; } catch {} mix = { p, t: all ? t[Math.floor(Math.random() * t.length)] : null }; wear(); };
 const wear = () => { if (!mix) return; document.documentElement.dataset.pattern = mix.p; if (mix.t) for (const [k, v] of Object.entries(Themes.vars(mix.t))) document.documentElement.style.setProperty(k, v); };
 onSettings(() => { if (S.ntRandom === 'off') { if (mix && !mix.once) mix = null; } else if (!mix) roll(S.ntRandom === 'all'); wear(); });
 $('#dice').onclick = async () => { if (S.ntBack) return tell('This page has a picture. Take it away in the settings to see backgrounds.'); roll(S.ntRandom === 'all'); mix.once = true; if (S.ntRandom === 'off') tell('Want a new one on every tab? Choose “Random background” in the settings of this page.'); };
-$('#upd').onclick = async (e) => { const b = e.currentTarget, s = b.lastChild; b.disabled = true; const v = await call('appUpdateCheck').catch(() => ({ error: 'Could not check' })); b.disabled = false; tell(v.error || (v.newer ? `Version ${v.v} is here` : `You have the newest version, ${v.current}`)); };
+$('#upd').onclick = async (e) => { const b = e.currentTarget; b.disabled = true; const v = await call('appUpdateCheck').catch(() => ({ error: 'Could not check' })); b.disabled = false; tell(v.error || (v.newer ? `Version ${v.v} is here` : `You have the newest version, ${v.current}`)); };

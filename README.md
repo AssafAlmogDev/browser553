@@ -10,7 +10,9 @@ Built on Chromium, so websites work as you expect. No account, no tracking, noth
 
 ### [⬇ Download the browser for Windows](https://github.com/AssafAlmogDev/browser553/releases/latest)
 
-Unpack `release.zip`, then run `Install.cmd`. No administrator rights needed.
+Unpack the zip, then run `Install.cmd`. No administrator rights needed.
+
+[💛 Donate](https://payhip.com/b/HFxR2)
 
 <img src="docs/home.png" width="900" alt="The Browser553 web browser on Windows with its new tab page in a pink theme">
 
@@ -101,7 +103,7 @@ Press `Ctrl+K` and type what you want. Shortcuts work on Hebrew and other keyboa
 
 ## Install
 
-1. Download `release.zip` from the [latest release](https://github.com/AssafAlmogDev/browser553/releases/latest) and unpack it.
+1. Download the zip from the [latest release](https://github.com/AssafAlmogDev/browser553/releases/latest) and unpack it.
 2. Run `Install.cmd`. It adds Start menu and desktop shortcuts.
 
 The app isn't signed, so Windows may warn you the first time.
@@ -163,6 +165,10 @@ Built on Electron and Chromium. You need Node.js and Windows.
 | `scripts\update.cmd` | Get the newest engine with its security fixes |
 
 </details>
+
+## Support Browser553
+
+Browser553 is free, and stays free. If you like it, you can [leave a one-time donation](https://payhip.com/b/HFxR2). A star on GitHub helps too.
 
 ## Licence
 
