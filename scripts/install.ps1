@@ -36,3 +36,5 @@ foreach ($p in @{ DisplayName = 'Browser553'; DisplayIcon = $exe; DisplayVersion
 # The remover must not sit inside the folder it removes.
 Set-ItemProperty $key UninstallString "powershell -NoProfile -ExecutionPolicy Bypass -Command `"Copy-Item '$to\install.ps1' `$env:TEMP\b553-uninstall.ps1; & `$env:TEMP\b553-uninstall.ps1 -Uninstall`""
 Write-Host "Installed Browser553 $v in $to"
+# The updater's own copy isn't needed any more.
+if ((Split-Path $From) -eq (Join-Path $env:APPDATA 'Browser553\update')) { Remove-Item $From -Recurse -Force -ErrorAction SilentlyContinue }

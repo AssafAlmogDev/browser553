@@ -1,6 +1,7 @@
 'use strict';
 // New versions of Browser553 itself. It only asks GitHub which version is newest, and you choose in the settings what happens then.
-const fs = require('fs'), path = require('path'), crypto = require('crypto'), { execFile } = require('child_process'), { app, shell } = require('electron'), { file } = require('./store');
+// original-fs: the normal one takes the new version's app.asar for a folder and can't delete it, and then every later update fails.
+const fs = require('original-fs'), path = require('path'), crypto = require('crypto'), { execFile } = require('child_process'), { app, shell } = require('electron'), { file } = require('./store');
 const REPO = 'AssafAlmogDev/browser553', API = `https://api.github.com/repos/${REPO}/releases/latest`, INFO = `https://github.com/${REPO}/releases/latest/download/latest.json`, PAGE = `https://github.com/${REPO}/releases/latest`, newer = (a, b) => a.localeCompare(b, undefined, { numeric: true }) > 0;
 const POWER = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe'), b64 = (s) => Buffer.from(s, 'utf16le').toString('base64');
 // Runs a script that outlives the browser. Windows ignores a script started without any console, and ends one started normally together with
