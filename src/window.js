@@ -363,7 +363,7 @@ class Browser553Window {
       panes: this.panesShown() ? { mode: this.panes.mode, list: this.paneRects().map((r, i) => ({ id: this.panes.tabs[i].id, ...r })), a: this.panes.a, b: this.panes.b } : null,
       tabs: this.tabs.map((t) => ({ page: isInternal(t.url) ? new URL(t.url).host : null, split: !!this.panes && this.panes.tabs.includes(t), id: t.id, host: t.url && !isInternal(t.url) ? (URL.canParse(t.url) ? new URL(t.url).hostname : '') : '', waiting: t.loading && !!t.waiting, title: t.title || t.shownUrl || (t.priv ? 'Private tab' : 'New tab'), priv: t.priv, g: t.group || 0, icon: t.icon, ai: !this.isPrivate && this.ctx.mcp?.live?.tab === t, loading: t.loading, pinned: t.pinned, asleep: t.asleep,
         audible: !!t.wc && t.wc.isCurrentlyAudible(), muted: !!t.wc && t.wc.isAudioMuted() })),
-      ai: this.isPrivate ? null : this.ctx.mcp?.view() || null, active: a && a.id, url: a ? a.shownUrl : '', loading: !!a && a.loading, noads: this.ctx.settings.data.adblock === 'off' || this.ctx.adPause > Date.now() || (!!a && !isInternal(a.url) && !!this.ctx.adRule?.(a.shownUrl)), waiting: !!a && a.loading && !!a.waiting, internal: !a || isInternal(a.url),
+      ai: this.isPrivate ? null : this.ctx.mcp?.view(this) || null, active: a && a.id, url: a ? a.shownUrl : '', loading: !!a && a.loading, noads: this.ctx.settings.data.adblock === 'off' || this.ctx.adPause > Date.now() || (!!a && !isInternal(a.url) && !!this.ctx.adRule?.(a.shownUrl)), waiting: !!a && a.loading && !!a.waiting, internal: !a || isInternal(a.url),
       back: !!h && h.canGoBack(), forward: !!h && h.canGoForward(),
       zoom: wc ? Math.round(wc.getZoomFactor() * 100) : 100, site: a ? (({ name, alias, url, scope, show } = {}) => (name ? { name, alias, url, scope: scope || 'site', show: show !== false, origin: new URL(url).origin } : null))(this.ctx.siteFor(a.shownUrl) || undefined) : null, sound: [...this.ctx.windows].some((w) => w.tabs.some((t) => t.wc && t.wc.isCurrentlyAudible())),
       marked: !!a && this.ctx.bookmarks.data.some((b) => b.url === a.url),
@@ -400,7 +400,7 @@ class Browser553Window {
     const wc = t.wc; wc.invalidate(); setTimeout(() => { if (this.active === t && t.wc === wc && !wc.isDestroyed()) { wc.invalidate(); if (!wc.getURL() && !wc.isLoading() && isWeb(t.url)) wc.loadURL(t.url).catch(() => {}); } }, 250);
     if (prev && prev.view && !this.shown(prev)) { prev.lastActive = Date.now(); clearTimeout(prev.freezeTimer); prev.freezeTimer = setTimeout(() => prev.freeze(), 20000); }
     if (!t.hush) this.ctx.extensions.selectTab(t.wc);
-    if (/^browser553:\/\/newtab/.test(t.url)) { this.win.webContents.focus(); this.send('focus-omnibox'); } else t.wc.focus();
+    if (this.aiKey && !this.win.isFocused()) this.point(t); else if (/^browser553:\/\/newtab/.test(t.url)) { this.win.webContents.focus(); this.send('focus-omnibox'); } else t.wc.focus();
     if (this.ctx.settings.data.autoPip) {
       if (prev && prev.wc && prev.wc.isCurrentlyAudible()) pip(prev.wc, 'start').then((r) => { if (r === 'opened') prev.autoPipped = true; });
       if (t.autoPipped) { t.autoPipped = false; pip(t.wc, 'exit'); }
@@ -428,6 +428,11 @@ class Browser553Window {
     t.drop(); if (t.priv) this.ctx.tidyPrivate();
     if (!this.tabs.length) this.win.close(); else { if (this.groups.length) this.tidyGroups(); this.changed(); this.ctx.saveSession(); }
   }
+  // Gives a page the keyboard, but never takes you out of the window you are in.
+  point(t) { if (!this.aiKey || this.win.isFocused()) t.wc.focus(); }
+  // The AI in this window needs you, while you may be in another one.
+  nudge() { if (!this.aiKey || this.win.isFocused()) return; this.win.flashFrame(true); this.win.once('focus', () => this.win.flashFrame(false)); }
+  calm() { this.win.setBackgroundThrottling?.(true); for (const t of this.tabs) if (t.wc) t.wc.setBackgroundThrottling(true); }
   reopen() { const c = this.closed.pop(); if (c) this.addTab(c); }
   move(id, to) {
     const i = this.tabs.findIndex((t) => t.id === id);

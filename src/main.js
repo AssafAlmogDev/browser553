@@ -151,8 +151,8 @@ const winOf = (wc) => {
 const focused = () => [...ctx.windows].find((w) => w.win.isFocused()) || [...ctx.windows].at(-1);
 ctx.loginsFor = (url) => { try { return isWeb(url) ? ctx.vault.forOrigin(new URL(url).origin) : []; } catch { return []; } };
 ctx.newTabUrl = () => (isWeb(settings().newTabPage) ? settings().newTabPage : HOME);
-ctx.newWindow = ({ isPrivate, tor, urls = [HOME], tabs, groups, active = 0, bounds, show = true } = {}) => {
-  const w = new Browser553Window(ctx, { isPrivate: isPrivate || tor, tor, bounds, show });
+ctx.newWindow = ({ isPrivate, tor, urls = [HOME], tabs, groups, active = 0, bounds, show = true, ai } = {}) => {
+  const w = new Browser553Window(ctx, { isPrivate: isPrivate || tor, tor, bounds, show }); if (typeof ai === 'string') w.aiKey = ai;
   if (tabs && tabs.length) { if (Array.isArray(groups)) w.groups = groups.filter((g) => g && g.id > 0 && tabs.some((t) => t.group === g.id)).map((g) => ({ id: +g.id, name: String(g.name || '').slice(0, 40), color: NAMES.includes(g.color) ? g.color : 'blue', folded: !!g.folded })); const kept = w.groups; w.loading = true; tabs.forEach((t) => w.addTab({ ...t, active: false, asleep: true })); w.loading = false; w.groups = kept; if (kept.length) w.tidyGroups(); w.activate(w.tabs[active] || w.tabs[0]); }
   else urls.forEach((url) => w.addTab({ url }));
   return w;
@@ -182,7 +182,7 @@ ctx.saveSession = (now) => {
     const kept = (w) => { const l = w.tabs.filter((t) => !t.priv); return l.length ? l : [{ url: HOME, title: '', icon: null, pinned: false }]; }; // private tabs are never written down
     ctx.sessionFile.data = { windows: wins.map((w) => ({
       bounds: w.win.getNormalBounds(), active: Math.max(0, kept(w).indexOf(w.active)),
-      tabs: kept(w).map((t) => ({ url: /^browser553:\/\/(error|away)/.test(t.url) ? t.shownUrl : t.url, title: t.title, icon: t.icon && t.icon.length < 4000 ? t.icon : null, pinned: t.pinned, ...(t.group ? { group: t.group } : {}) })), ...(w.groups.length ? { groups: w.groups } : {}),
+      tabs: kept(w).map((t) => ({ url: /^browser553:\/\/(error|away)/.test(t.url) ? t.shownUrl : t.url, title: t.title, icon: t.icon && t.icon.length < 4000 ? t.icon : null, pinned: t.pinned, ...(t.group ? { group: t.group } : {}) })), ...(w.groups.length ? { groups: w.groups } : {}), ...(w.aiKey ? { ai: w.aiKey } : {}),
     })) };
     ctx.sessionFile.flush();
   };
@@ -194,7 +194,7 @@ ctx.saveSession = (now) => {
 const nav = (w) => w.active.wc.navigationHistory;
 const ACTIONS = {
   newTab: ['New tab', 'ctrl+t', (w) => w.addTab()], sortTabs: ['Sort my tabs into groups', '', (w) => w.sorted()], closeTab: ['Close tab', 'ctrl+w', (w) => w.removeTab(w.active)], reopen: ['Reopen closed tab', 'ctrl+shift+t', (w) => w.reopen()],
-  newWindow: ['New window', 'ctrl+n', () => ctx.newWindow()], privateWindow: ['Private window', 'ctrl+shift+n', () => ctx.newWindow({ isPrivate: true })], nextTab: ['Next tab', 'ctrl+tab', (w) => w.step(1)], prevTab: ['Previous tab', 'ctrl+shift+tab', (w) => w.step(-1)],
+  newWindow: ['New window', 'ctrl+n', () => ctx.newWindow()], privateWindow: ['Private window', 'ctrl+shift+n', () => ctx.newWindow({ isPrivate: true })], aiWindow: ['New window for an AI', '', (w) => CMD.mcpSeat(w, 'new')], aiHere: ['Give this window to an AI', '', (w) => CMD.mcpSeat(w, 'here')], nextTab: ['Next tab', 'ctrl+tab', (w) => w.step(1)], prevTab: ['Previous tab', 'ctrl+shift+tab', (w) => w.step(-1)],
   address: ['Go to the address box', 'ctrl+l', (w) => { w.win.webContents.focus(); w.send('focus-omnibox'); }], palette: ['Command palette', 'ctrl+k', (w) => w.pop('palette')], tools: ['Tools', 'ctrl+shift+space', (w) => w.pop('tools')],
   find: ['Find on page', 'ctrl+f', (w) => { w.win.webContents.focus(); w.send('find'); }], reload: ['Reload', 'ctrl+r', (w) => w.active.wc.reload()], hardReload: ['Reload everything', 'ctrl+shift+r', (w) => w.active.wc.reloadIgnoringCache()],
   back: ['Back', 'alt+arrowleft', (w) => nav(w).goBack()], forward: ['Forward', 'alt+arrowright', (w) => nav(w).goForward()], home: ['Home', 'alt+home', (w) => CMD.home(w)],
@@ -231,7 +231,7 @@ ctx.wirePopup = (win) => {
   wc.on('will-frame-navigate', (e) => { if (isInternal(e.url)) e.preventDefault(); });
   wc.setWindowOpenHandler(({ url }) => { if (isWeb(url)) { const w = focusedNormal(); if (w) w.addTab({ url }); } return { action: 'deny' }; });
 };
-const focusedNormal = () => [...ctx.windows].filter((w) => !w.isPrivate).find((w) => w.win.isFocused()) || [...ctx.windows].find((w) => !w.isPrivate);
+const focusedNormal = () => [...ctx.windows].filter((w) => !w.isPrivate).find((w) => w.win.isFocused()) || [...ctx.windows].find((w) => !w.isPrivate && !w.aiKey) || [...ctx.windows].find((w) => !w.isPrivate);
 const STEPS = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500];
 const zoomNow = (w) => Math.round(w.active.wc.getZoomFactor() * 100);
 // d: 1 bigger, -1 smaller, 0 reset, or { to: percent }
@@ -772,7 +772,7 @@ ctx.plainOnly = (...a) => shieldKit.plainOnly(...a);
   if (s.welcomed && !s.introSeen && !quietly && !process.env.BROWSER553_DATA) focused().addTab({ url: 'browser553://welcome/' }); // once, for people who already used an older version
   urls.forEach((url) => focused().addTab({ url }));
 
-  ctx.priceTool = new Prices(ctx); ctx.mcp = new Mcp(ctx); ctx.mcp.apply(); require('./agent')(ctx, CMD, { saveSettings }); system.tray(ctx); ctx.autoBackup(); require('./updater')(ctx, CMD, { broadcast, root: buildInfo?.root }); if (settings().aiSideOpen) for (const w of ctx.windows) if (!w.isPrivate) w.aiSide(true, true);
+  ctx.priceTool = new Prices(ctx); ctx.mcp = new Mcp(ctx); ctx.mcp.apply(); ctx.mcp.restore(); require('./agent')(ctx, CMD, { saveSettings }); system.tray(ctx); ctx.autoBackup(); require('./updater')(ctx, CMD, { broadcast, root: buildInfo?.root }); if (settings().aiSideOpen) for (const w of ctx.windows) if (!w.isPrivate) w.aiSide(true, true);
   // Everything below can wait until the window is on screen.
   await loadPipExtension().catch((e) => console.error('PiP extension:', e.message));
   shieldKit.load();
