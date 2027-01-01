@@ -29,10 +29,13 @@
   document.addEventListener('pointerout', (e) => { if (!e.relatedTarget) left(); }, { passive: true, capture: true });
   document.addEventListener('fullscreenchange', left);
 
-  function videoAt(root, x, y) {
+  // Asking inside a component also answers with everything around it, the component itself included. Without remembering
+  // where it has been, this would go round in circles on sites made of nested components (Reddit) and freeze the page.
+  function videoAt(root, x, y, been = new Set()) {
+    been.add(root);
     for (const el of root.elementsFromPoint(x, y)) {
       if (el.tagName === 'VIDEO') return el;
-      if (el.shadowRoot && el !== host) { const v = videoAt(el.shadowRoot, x, y); if (v) return v; }
+      if (el.shadowRoot && el !== host && !been.has(el.shadowRoot)) { const v = videoAt(el.shadowRoot, x, y, been); if (v) return v; }
     }
     return null;
   }
