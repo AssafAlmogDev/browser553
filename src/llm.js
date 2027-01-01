@@ -150,6 +150,17 @@ class Llm {
   }
   stopDownload(id) { this.jobs.get(id)?.stop.abort(); }
   async dropDownload(id) { this.stopDownload(id); const m = MODELS.find((x) => x.id === id); if (!m) return; await this.jobs.get(id)?.done.catch(() => {}); this.jobs.delete(id); await fs.promises.rm(path.join(this.models, path.basename(m.url)) + '.part', { force: true }); }
+  // What was downloaded here, and removing it again.
+  async downloaded() {
+    const { weigh } = require('./engines'), l = []; for (const m of MODELS) { const s = await fs.promises.stat(path.join(this.models, path.basename(m.url))).catch(() => null); if (s) l.push({ id: m.id, name: m.name, say: 'AI model', size: s.size }); }
+    const e = path.dirname(this.exe); if (!this.engineExe && fs.existsSync(e)) l.push({ id: 'engine', name: 'AI engine', say: 'Runs AI models. It comes back by itself when you use a model', size: await weigh(e) }); return l;
+  }
+  async remove(id) {
+    const { wipe } = require('./engines'); if (this.jobs.get(id) && ['loading', 'checking'].includes(this.jobs.get(id).view?.state)) throw new Error('It is still downloading.');
+    if (id === 'engine') { this.unload(); if (!this.engineExe) await wipe(path.dirname(this.exe)); return; }
+    const m = MODELS.find((x) => x.id === id); if (!m) throw new Error('Unknown model.'); const file = path.join(this.models, path.basename(m.url)); if (this.server?.file === file || this.loading) this.unload(); await wipe(file); this.jobs.delete(id);
+    const a = this.s.aiModel; if (a?.source === 'file' && path.resolve(a.model) === path.resolve(file)) this.ctx.set('aiModel', null); await this.scan();
+  }
   async engine() {
     if (fs.existsSync(this.exe)) return this.exe; const zip = path.join(this.dir, 'engine.zip'), to = path.dirname(this.exe);
     if (!(await this.fetchFile('engine', 'AI engine', ENGINE.url, zip, ENGINE.size, ENGINE.sha))) throw new Error('The engine download was stopped.');

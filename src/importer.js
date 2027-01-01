@@ -32,7 +32,7 @@ const isId = (s) => /^[a-p]{32}$/.test(s);
 function source(id) {
   const [key, name = ''] = String(id).split('|');
   if (!Object.hasOwn(BROWSERS, key) || !profiles(key).includes(name)) throw new Error('Unknown profile');
-  return { key, name, fox: isFox(key), root: BROWSERS[key][1](), extPage: BROWSERS[key][2], pwPage: BROWSERS[key][3], dir: path.join(BROWSERS[key][1](), name) };
+  return { key, name, label: BROWSERS[key][0], fox: isFox(key), root: BROWSERS[key][1](), extPage: BROWSERS[key][2], pwPage: BROWSERS[key][3], dir: path.join(BROWSERS[key][1](), name) };
 }
 function profiles(key) {
   const root = BROWSERS[key][1](), has = (d) => fs.existsSync(path.join(root, d, isFox(key) ? 'places.sqlite' : 'Preferences'));

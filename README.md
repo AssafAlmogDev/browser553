@@ -30,7 +30,7 @@ You know the routine: one website to convert a file, another to shrink a PDF, an
 | Turn speech into text | Transcriber |
 | Edit, sign, join or shrink a PDF | PDF editor |
 | Draw, crop, resize, retouch | Paint |
-| Make files smaller | Shrink files |
+| Make files smaller, without losing anything | File compressor |
 | Write, plan, remember | Documents, notebook, checklists, calendar |
 | Calculate, compare money and units, draw graphs | Calculators |
 | Record your screen, camera or voice | Recorder |

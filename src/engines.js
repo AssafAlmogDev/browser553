@@ -53,4 +53,8 @@ function run(exe, args, { line = () => {}, job, cwd, quiet } = {}) {
     p.on('error', no); p.on('close', (c) => { for (const i of [0, 1]) if (rest[i]) line(rest[i], i); if (job) job.kill = null; if (job?.stopped) return no(new Error('Stopped.')); if (c === 0) ok(out); else no(Object.assign(new Error(err.trim().split('\n').at(-1) || 'It stopped with an error.'), { all: err, code: c })); });
   });
 }
-module.exports = { LIST, where, get, info, age, run, jobs, drop: async (id) => { if (Object.hasOwn(LIST, id)) { known.delete(id); await fs.promises.rm(home(id), { recursive: true, force: true }); } }, stop: (id) => jobs.get(id)?.stop.abort() };
+const weigh = async (d) => { let n = 0; for (const e of await fs.promises.readdir(d, { withFileTypes: true }).catch(() => [])) { const p = path.join(d, e.name); n += e.isDirectory() ? await weigh(p) : (await fs.promises.stat(p).catch(() => null))?.size || 0; } return n; };
+// Moved aside first: that fails as a whole while it is being used, so nothing is ever half deleted.
+async function wipe(d) { if (!fs.existsSync(d)) return; const aside = d + '.gone'; await fs.promises.rm(aside, { recursive: true, force: true, maxRetries: 5 }); for (let i = 0; ; i++) try { await fs.promises.rename(d, aside); break; } catch { if (i > 9) throw new Error('It is being used right now. Stop it first, then try again.'); await new Promise((k) => setTimeout(k, 150)); } await fs.promises.rm(aside, { recursive: true, force: true, maxRetries: 10 }).catch(() => {}); }
+const kept = async () => (await Promise.all(Object.entries(LIST).filter(([id]) => where(id)).map(async ([id, e]) => ({ id, name: e.name, say: e.say, size: await weigh(home(id)) }))));
+module.exports = { LIST, where, get, info, age, run, jobs, kept, weigh, wipe, drop: async (id) => { if (Object.hasOwn(LIST, id)) { if (jobs.has(id)) throw new Error('It is still downloading.'); await wipe(home(id)); known.delete(id); } }, stop: (id) => jobs.get(id)?.stop.abort() };

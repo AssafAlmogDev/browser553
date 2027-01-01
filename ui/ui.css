@@ -54,7 +54,9 @@ body.side{grid-template:"bar bar" 48px "tabs marks" auto "tabs bars" auto "tabs 
 .side #new{width:100%}
 [data-compact=true] body:not(.side){grid-template-rows:38px 40px auto auto auto 1fr}
 [data-compact=true] .tab{height:31px}[data-compact=true] .ib{width:30px;height:30px}[data-compact=true] #omni{height:32px}[data-compact=true] #slot{margin:0 4px 4px}
-body.private{background:linear-gradient(100deg,#2b2138,#3b2c4f);--frame:#f6efff}
+/* Always dark, also where a style paints the bar in its own colour: the window buttons are white here. */
+body.private{background:linear-gradient(100deg,#2b2138,#3b2c4f)!important;--frame:#f6efff!important}
+#incog{display:none}.private #incog{display:flex;flex:none;align-items:center;gap:7px;height:32px;padding:0 13px 0 10px;margin-left:4px;border-radius:99px;background:#7d55b3;color:#fff;font-weight:700;font-size:13.5px;white-space:nowrap}#incog svg{width:19px;height:19px}
 #toast{position:fixed;top:50px;right:160px;padding:9px 16px;border-radius:99px;background:var(--text);color:var(--card);font-weight:600;font-size:14px;animation:drop .2s var(--ease)}
 /* tab shapes */
 [data-shape=attached] .tab{border-radius:min(var(--r),14px) min(var(--r),14px) 0 0;height:38px;align-self:flex-end}[data-shape=attached] #tabs{padding-bottom:0;align-items:flex-end}[data-shape=attached] body:not(.side) #bar{background:var(--card);color:var(--text);--fs:var(--soft);margin:0 8px;border-radius:0 min(var(--r),14px) min(var(--r),14px) min(var(--r),14px);margin-bottom:5px}[data-shape=attached] #new{margin-bottom:3px}
@@ -68,7 +70,7 @@ body.private{background:linear-gradient(100deg,#2b2138,#3b2c4f);--frame:#f6efff}
 [data-effect=neon] #slot{box-shadow:0 0 0 1.5px var(--accent),0 0 14px 1px var(--accent)}[data-effect=neon] #omni{border-color:var(--accent)}
 [data-effect=shadow] #slot,[data-effect=shadow] #omni,[data-effect=shadow] .tab[aria-selected=true]{box-shadow:0 4px 14px #0004}
 [data-effect=retro] #omni{border:2px solid;border-color:#0006 #fffa #fffa #0006;border-radius:0}[data-effect=retro] .tab,[data-effect=retro] .ib:hover{border:2px solid;border-color:#fffa #0006 #0006 #fffa}
-body.tor{background:linear-gradient(100deg,#2b1240,#4a1b5e);--frame:#f8eaff}
+body.tor{background:linear-gradient(100deg,#2b1240,#4a1b5e)!important;--frame:#f8eaff!important}
 #zoomchip{width:auto!important;padding:0 9px;font-size:12px;font-weight:700;border-radius:99px;background:var(--soft)}
 #named{width:auto!important;padding:0 10px;font-size:12px;font-weight:700;display:flex;gap:5px}#named.on{color:var(--accent)}
 #sound.on::after,#clock.on::after{content:"";position:absolute;top:5px;right:5px;width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--bg)}

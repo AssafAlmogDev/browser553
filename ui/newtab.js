@@ -32,7 +32,7 @@ async function events() { if (!S.ntEvents) return $('#evs').replaceChildren(); c
 browser553.on('planner', () => ready.then(events));
 ready.then(tiles).then(events);
 // Makes only this tab private.
-ready.then(() => call('tabPrivate')).then((x) => { const l = $('#pv'), e = $('input', l); l.hidden = x.window; e.checked = x.on; l.classList.toggle('on', x.on); e.onchange = () => call('tabPrivate', e.checked); });
+ready.then(() => call('tabPrivate')).then((x) => { const l = $('#pv'), e = $('input', l); { const on = x.window || x.on, i = $('#inc'); i.hidden = !on; document.body.classList.toggle('inc', on); if (on) $('p', i).textContent = (x.window ? 'This is a private window.' : 'This is a private tab.') + ' Browser553 keeps no history here and forgets the cookies when you close it. Websites can still see that you visit them.'; } l.hidden = x.window; e.checked = x.on; l.classList.toggle('on', x.on); e.onchange = () => call('tabPrivate', e.checked); });
 // Everything that isn't for searching waits behind one button.
 { const d = $('#dots'), m = $('#menu'), show = (on) => { m.hidden = !on; d.ariaExpanded = String(on); }; d.onclick = () => { show(m.hidden); if (!m.hidden) $('button', m).focus(); }; m.addEventListener('click', (e) => { if (e.target.closest('button') && !e.target.closest('#dice')) show(false); }); document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#more')) show(false); }); addEventListener('blur', () => show(false)); document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !m.hidden) { show(false); d.focus(); } }); }
 $('#bring').onclick = () => call('open', 'import/'); $('#intro').onclick = () => call('open', 'welcome/'); onSettings(() => { $('#help').hidden = S.ntHelp === false; });

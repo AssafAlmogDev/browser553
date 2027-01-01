@@ -3,10 +3,11 @@ const path = require('path');
 const { BrowserWindow, WebContentsView, Menu, dialog, screen } = require('electron');
 const { nightCSS, nightNow, nightColor } = require('./night');
 const { pip, isOpen } = require('./pip');
-const Themes = require('../ui/themes');
+const Themes = require('../ui/themes'), { parse } = require('tldts-experimental');
 
 const TAB_PRELOAD = path.join(__dirname, 'preload-tab.js');
 const isInternal = (u) => /^browser553:/i.test(u || '');
+const siteOf = (u) => { if (!/^https?:/i.test(u || '')) return ''; try { const h = new URL(u).hostname; return parse(h).domain || h; } catch { return ''; } };
 const isWeb = (u) => /^https?:/i.test(u || '');
 let nextId = 1;
 const picker = () => new Promise((done) => {
@@ -153,7 +154,7 @@ class Tab {
     // Some sites open middle-clicked links with a script, and Chromium then calls that a normal new tab. It should stay behind too.
     wc.on('before-mouse-event', (_e, m) => { if (m.button === 'middle' && (m.type === 'mouseUp' || m.type === 'mouseDown')) this.middleAt = Date.now(); });
     wc.on('will-prevent-unload', (e) => { if (leave(win)) e.preventDefault(); });
-    wc.on('did-navigate', () => { this.unsaved = false; });
+    wc.on('did-navigate', () => { this.unsaved = false; this.wakeKin(); });
     wc.setWindowOpenHandler(({ url, disposition, features }) => {
       const behind = disposition === 'background-tab' || Date.now() - (this.middleAt || 0) < 700;
       if (!/^(https?|about|blob|data|chrome-extension):/i.test(url) && url !== '') return { action: 'deny' };
@@ -200,22 +201,27 @@ class Tab {
     const r = await this.win.ask('Google usually refuses to sign in here. Bring your sign-in from your other browser instead, no password needed.', ['Bring my sign-in', 'Close'], { tab: this, key: 'google' });
     if (r === 'Bring my sign-in') this.win.open('import/?go=1#signins');
   }
+  // Other tabs of the same website. They share its storage and take turns with it, so a paused one can hold up all the others,
+  // also after a refresh: it may have been stopped in the middle of its turn.
+  kin() { const me = siteOf(this.url), ses = this.wc?.session; return !me || !ses ? [] : [...this.win.ctx.tabs.values()].filter((t) => t !== this && t.wc && !t.wc.isDestroyed() && t.wc.session === ses && siteOf(t.url) === me); }
+  needed() { return this.win.shown(this) || this.kin().some((t) => t.win.shown(t) || t.wc.isCurrentlyAudible()); }
+  wakeKin() { if (this.win.shown(this)) for (const t of this.kin()) t.thaw(); }
   // Stops all scripts in a hidden tab. It continues exactly where it was when you come back.
   async freeze() {
     const wc = this.wc, { ctx } = this.win, s = ctx.settings.data;
-    if (!s.freeze || !wc || this.frozen || this.win.shown(this) || this.loading || isInternal(this.url) || wc.isCurrentlyAudible() || wc.isDevToolsOpened() || ctx.usingMedia.has(wc.id) || (wc.debugger.isAttached() && !wc.b553up)) return false;
+    if (!s.freeze || !wc || this.frozen || this.needed() || this.loading || isInternal(this.url) || wc.isCurrentlyAudible() || wc.isDevToolsOpened() || ctx.usingMedia.has(wc.id) || (wc.debugger.isAttached() && !wc.b553up)) return false;
     // Sites allowed to notify you (chat, mail) must keep running.
     let origin; try { origin = new URL(this.url).origin; } catch { return false; }
-    if (ctx.permissions.data[origin + ' notifications'] || await isOpen(wc) || this.win.shown(this) || this.wc !== wc) return false;
-    try { if (!wc.debugger.isAttached()) wc.debugger.attach('1.3'); await wc.debugger.sendCommand('HeapProfiler.collectGarbage').catch(() => {}); /* gives back about a sixth of its memory */ if (this.win.shown(this) || this.wc !== wc) { if (!wc.isDestroyed() && !wc.b553up) wc.debugger.detach(); return false; } await wc.debugger.sendCommand('Page.setWebLifecycleState', { state: 'frozen' }); this.frozen = true; } catch { return false; }
-    if (this.win.shown(this)) await this.thaw();
+    if (ctx.permissions.data[origin + ' notifications'] || await isOpen(wc) || this.needed() || this.wc !== wc) return false;
+    try { if (!wc.debugger.isAttached()) wc.debugger.attach('1.3'); await wc.debugger.sendCommand('HeapProfiler.collectGarbage').catch(() => {}); /* gives back about a sixth of its memory */ if (this.needed() || this.wc !== wc) { if (!wc.isDestroyed() && !wc.b553up) wc.debugger.detach(); return false; } await wc.debugger.sendCommand('Page.setWebLifecycleState', { state: 'frozen' }); this.frozen = true; } catch { return false; }
+    if (this.needed()) { await this.thaw(); return false; }
     return true;
   }
   async thaw() {
     clearTimeout(this.freezeTimer);
     const wc = this.wc; if (!wc || !this.frozen) return;
     this.frozen = false;
-    try { await wc.debugger.sendCommand('Page.setWebLifecycleState', { state: 'active' }); if (!wc.b553up) wc.debugger.detach(); } catch {}
+    try { if (!wc.debugger.isAttached()) wc.debugger.attach('1.3'); await wc.debugger.sendCommand('Page.setWebLifecycleState', { state: 'active' }); if (!wc.b553up) wc.debugger.detach(); } catch (e) { if (!wc.isDestroyed()) console.error('Waking a tab:', e.message); }
   }
   // "Block something on this page": click it once and it stays hidden.
   async pick() {
@@ -247,6 +253,12 @@ class Tab {
   }
 
   // Ends a frozen page and opens an address in its place.
+  // Refresh, from the button and from the keyboard. Works on a page that no longer answers too.
+  refresh(hard) {
+    if (/^browser553:\/\/error/.test(this.url)) return void this.wc.loadURL(this.shownUrl).catch(() => {});
+    if (this.hung) return this.restartPage(this.url);
+    this.wakeKin(); this.unfreeze(this.url); if (hard) this.wc.reloadIgnoringCache(); else this.wc.reload();
+  }
   restartPage(url) { this.restarting = url; this.wc.forcefullyCrashRenderer(); }
   // Going somewhere else needs the old page to answer. If it is frozen it never will, so it is ended after three seconds.
   async unfreeze(url) {
@@ -402,12 +414,12 @@ class Browser553Window {
     t.wake();
     t.lastActive = Date.now();
     const inSplit = this.panesShown();
-    for (const x of inSplit ? this.panes.tabs : [t]) { x.wake(); x.view.setVisible(true); this.win.contentView.addChildView(x.view); x.thaw(); }
+    for (const x of inSplit ? this.panes.tabs : [t]) { x.wake(); x.view.setVisible(true); this.win.contentView.addChildView(x.view); x.thaw(); x.wakeKin(); }
     this.layout();
     for (const x of this.tabs) if (x.view && !this.shown(x)) x.view.setVisible(false);
     // Draw again right away: a tab that was hidden for long can come back empty otherwise.
     const wc = t.wc; wc.invalidate(); setTimeout(() => { if (this.active === t && t.wc === wc && !wc.isDestroyed()) { wc.invalidate(); if (!wc.getURL() && !wc.isLoading() && isWeb(t.url)) wc.loadURL(t.url).catch(() => {}); } }, 250);
-    if (prev && prev.view && !this.shown(prev)) { prev.lastActive = Date.now(); clearTimeout(prev.freezeTimer); prev.freezeTimer = setTimeout(() => prev.freeze(), 20000); }
+    if (prev && prev.view && !this.shown(prev)) { prev.lastActive = Date.now(); for (const x of [prev, ...prev.kin()]) if (!x.win.shown(x)) { clearTimeout(x.freezeTimer); x.freezeTimer = setTimeout(() => x.freeze(), 20000); } }
     if (!t.hush) this.ctx.extensions.selectTab(t.wc);
     if (this.aiKey && !this.win.isFocused()) this.point(t); else if (/^browser553:\/\/newtab/.test(t.url)) { this.win.webContents.focus(); this.send('focus-omnibox'); } else t.wc.focus();
     if (this.ctx.settings.data.autoPip) {

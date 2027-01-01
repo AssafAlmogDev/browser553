@@ -119,7 +119,7 @@ const server = http.createServer((q, r) => { const p = PAGES[q.url.split('?')[0]
   await until(() => js(w.active.wc, '!!document.querySelector(".pv[data-shape]")')); await js(w.active.wc, '[...document.querySelectorAll(".th")].find(b=>b.textContent.endsWith("Hacker")).click()');
   ok('a look changes font, shape and colours together', await until(() => js(ui, 'document.documentElement.dataset.shape==="line" && getComputedStyle(document.documentElement).fontFamily.includes("Cascadia")'))); await shot('ui-hacker', ui);
   const L = Themes.LOOKS; for (const l of L.slice(1, 7)) { const { name: _n, ...set } = l; saveSettings(set); await shot('ui-look-' + l.name.replace(/\W/g, ''), ui); } saveSettings({ theme: 'marshmallow', font: 'system', shape: 'pill', effect: 'none', radius: 18, pattern: 'dots' });
-  w.open('settings/'); ok('settings page', await until(() => js(w.active.wc, 'document.querySelectorAll("#nav button").length===19 && document.querySelectorAll(".row").length>=9'))); await shot('settings');
+  w.open('settings/'); ok('settings page', await until(() => js(w.active.wc, 'document.querySelectorAll("#nav button").length===20 && document.querySelectorAll(".row").length>=9'))); await shot('settings');
   await js(w.active.wc, '[...document.querySelectorAll(".seg button")].find(b=>b.textContent==="On the side").click()'); ok('tabs move to the side', await until(() => w.slot.x > 200)); await shot('ui-side', ui); saveSettings({ tabs: 'top' }); saveSettings({ tabs: 'bad' }); ok('bad settings are refused', ctx.settings.data.tabs === 'top');
   await js(ui, '$("#menu").click()'); ok('quick panel opens', await until(() => w.overlayKind === 'panel' && js(w.overlay.webContents, 'document.querySelectorAll(".tile").length===15') && w.overlay.getBounds().height > 380), JSON.stringify(w.overlay.getBounds())); await shot('panel', w.overlay.webContents); w.hideOverlay();
   }
@@ -143,6 +143,7 @@ const server = http.createServer((q, r) => { const p = PAGES[q.url.split('?')[0]
   ok('missing extension is reported, not hidden', r.extensions.failed.length === 1, JSON.stringify(r.extensions)); ok('site data is staged', fs.existsSync(path.join(tmp, 'data/pending-site-data/Local Storage/leveldb/marker.txt')), JSON.stringify(r.siteData));
   const fr = await CMD.importFrom(w, (await CMD.importScan()).find((x) => x.fox).id, { bookmarks: true, history: true, cookies: true });
   ok('Firefox bookmarks, history and sign-ins', fr.bookmarks.n === 1 && fr.history.n === 1 && fr.cookies.ok === 1 && (await ctx.session.cookies.get({ name: 'foxsid' }))[0]?.httpOnly && ctx.bookmarks.data.at(-1).title === 'Fox mark', JSON.stringify(fr));
+  { const s = { id: 'chrome|Default' }, real = im.source; im.source = () => ({ key: 'chrome', name: 'Default', label: 'Google Chrome', extPage: 'chrome://extensions', fox: false }); const was = CMD.copy; CMD.copy = () => {}; try { const r = await CMD.bringByHand(w, s.id), t = fs.readFileSync(r.guide, 'utf8'); ok('the other browser shows what to press, not an empty page', /Google Chrome is ready/.test(t) && t.includes('chrome://extensions') && /Load unpacked/.test(t) && t.includes('Browser553 Bridge')); } finally { im.source = real; CMD.copy = was; await CMD.bringStop(); } }
   ok('bookmarks file', im.parseBookmarksFile('<DL><p><DT><H3>Food</H3><DL><p><DT><A HREF="https://soup.example/" ADD_DATE="1">Soup &amp; more</A></DL><p></DL>').some((b) => b.title === 'Soup & more' && b.folder.endsWith('Food')));
   ok('Google Passwords file', im.importPasswords('name,url,username,password,note\nsite,https://g.example/,me@x.example,secret1,\n', ctx.vault) === 1);
   const dir = await CMD.bridgeStart(w), cfg = fs.readFileSync(path.join(dir, 'config.js'), 'utf8'), { port, token } = JSON.parse(cfg.slice(cfg.indexOf('{'), cfg.lastIndexOf('}') + 1));
@@ -181,7 +182,7 @@ const server = http.createServer((q, r) => { const p = PAGES[q.url.split('?')[0]
     const real = () => js(loud.wc, '(()=>{const f=document.createElement("iframe");document.body.append(f);const g=Object.getOwnPropertyDescriptor(f.contentWindow.HTMLMediaElement.prototype,"volume").get.call(v);f.remove();return g+"/"+v.volume})()');
     await js(loud.wc, 'v.volume=0.8'); CMD.volume(w, loud.id, 0.5); ok('mixer really changes the sound, without the site noticing', await until(async () => (await real()) === '0.4000000059604645/0.8' || /^0\.40*\d*\/0\.8/.test(await real())), await real()); await js(loud.wc, 'v.volume=0.6'); ok('stays lowered when the site changes volume', /^0\.30*\d*\/0\.6/.test(await real()), await real()); CMD.volume(w, loud.id, 1); ok('and brings it back', await until(async () => /^0\.60*\d*\/0\.6/.test(await real())), await real());
     // hidden tabs
-    PAGES['/tick'] = '<title>Tick</title><script>n=0;setInterval(()=>n++,50)</script>'; w.addTab({ url: base + '/tick' }); const tick = w.active; await until(() => tick.title === 'Tick' && !tick.wc.isLoading()); w.activate(loud); await sleep(300);
+    PAGES['/tick'] = '<title>Tick</title><script>n=0;setInterval(()=>n++,50)</script>'; w.addTab({ url: base.replace('127.0.0.1', 'localhost') + '/tick' }); const tick = w.active; await until(() => tick.title === 'Tick' && !tick.wc.isLoading()); w.activate(loud); await sleep(300);
     ok('hidden tab pauses', await tick.freeze() === true && tick.frozen); const info = CMD.tabInfo(w, tick.id); ok('shows the memory of a tab', info.mb > 5 && info.frozen, JSON.stringify(info)); ok('a tab with sound is not paused', (w.activate(tick), await sleep(200), await loud.freeze() === false));
     const n1 = await js(tick.wc, 'n'); await sleep(400); ok('carries on when you come back', (await js(tick.wc, 'n')) > n1 && !tick.frozen);
     // cookies
@@ -250,7 +251,7 @@ const server = http.createServer((q, r) => { const p = PAGES[q.url.split('?')[0]
   const kit = { w, ui, ctx, CMD, js, ok, until, sleep, shot, go, base, PAGES, saveSettings, tmp, toUrl };
   if (['window', 'sets', 'pages', 'files', 'ai', 'desk'].includes(part)) await require('./new')[part](kit);
 
-  if (['keys', 'stays', 'hands', 'seats', 'human', 'full', 'make', 'dress', 'exts', 'fixes'].includes(part)) await require('./latest')[part](kit);
+  if (['keys', 'stays', 'hands', 'seats', 'human', 'full', 'make', 'dress', 'exts', 'fixes', 'squeeze', 'stuck'].includes(part)) await require('./latest')[part](kit);
   if (['groups', 'side', 'first', 'drag', 'fresh', 'detect'].includes(part)) await require('./side')[part](kit);
 
   if (process.env.PROBE) await require(process.env.PROBE)(kit);

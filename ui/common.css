@@ -58,3 +58,4 @@ textarea{font:inherit;color:inherit}
 .ic1{width:36px;height:36px;border-radius:min(var(--r),12px);display:inline-grid;place-items:center;flex:none}.ic1:hover{background:var(--soft)}.ic1[aria-pressed=true]{background:var(--accent);color:var(--on-accent)}.ic1[disabled]{opacity:.35;pointer-events:none}
 .dropping{outline:3px dashed var(--accent);outline-offset:-8px}
 .btn.tog[aria-pressed=true]{background:var(--accent);color:var(--on-accent,#fff)}.btn.tog svg{width:14px;height:14px}
+.kept{margin:18px 0}.keptr{display:flex;align-items:center;gap:12px;padding:10px 2px;border-top:1px solid var(--line)}.keptr>div{flex:1;min-width:0}.keptr b,.keptr small{display:block}.keptr small{color:var(--dim)}.btn.bad{background:#c62828;color:#fff}.btn.bad:hover{background:#a81f1f}

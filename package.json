@@ -1,7 +1,7 @@
 {
   "name": "browser553",
   "productName": "Browser553",
-  "version": "2.9.1",
+  "version": "2.10.0",
   "description": "Free, open source web browser for Windows with an ad blocker, tab groups, page translation and a local AI",
   "main": "src/main.js",
   "private": true,
