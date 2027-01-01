@@ -25,6 +25,8 @@ module.exports = function setup(ctx) {
   const S = () => ctx.settings.data, seedBase = crypto.randomBytes(16);
   // Pages without encryption: tried securely first, and otherwise only after a warning, unless you trust the site.
   const httpAllowed = new Set(), upgraded = new Map(), stopped = new Map(), plainOk = (h) => httpAllowed.has(h) || S().httpTrusted.includes(h);
+  // Some old sites never answer on their secure address. Nobody should wait half a minute for that.
+  const waiting = new Map(), patient = (id, h, plain) => { clearTimeout(waiting.get(id)); waiting.set(id, setTimeout(() => { waiting.delete(id); const t = ctx.tabs.get(id); if (!S().httpWarn || !t?.wc || t.wc.isDestroyed() || !t.wc.isLoadingMainFrame()) return; t.wc.loadURL('browser553://error/?' + new URLSearchParams({ url: plain, code: 'http', slow: 1 })).catch(() => {}); }, 8000)); }, answered = (id) => { clearTimeout(waiting.get(id)); waiting.delete(id); };
   const topOf = (d) => { try { return (d.frame && d.frame.top && d.frame.top.url) || (d.webContents && !d.webContents.isDestroyed() && d.webContents.getURL()) || ''; } catch { return ''; } };
   const off = (key, url) => S()[key].includes(hostname(url));
   // Turned off for example.com also means www.example.com.
@@ -83,7 +85,7 @@ module.exports = function setup(ctx) {
           const h = hostname(url);
           if (url.startsWith('http:') && !isLocal(h) && !h.endsWith('.onion') && !plainOk(h)) {
             const again = Date.now() - (upgraded.get(url) || 0) < 10000; // the secure address sent us straight back
-            if (S().httpsOnly && d.method === 'GET' && !again) { if (upgraded.size > 500) upgraded.clear(); upgraded.set(url, Date.now()); upgraded.set(h, Date.now()); url = 'https:' + url.slice(5); }
+            if (S().httpsOnly && d.method === 'GET' && !again) { if (upgraded.size > 500) upgraded.clear(); upgraded.set(url, Date.now()); upgraded.set(h, Date.now()); patient(d.webContentsId, h, url); url = 'https:' + url.slice(5); }
             else if (S().httpWarn) { stopped.set(d.webContentsId, url); return cb({ cancel: true }); }
           }
           return cb(url === d.url ? {} : { redirectURL: url });
@@ -112,6 +114,7 @@ module.exports = function setup(ctx) {
       cb({ requestHeaders: h });
     });
     ses.webRequest.onHeadersReceived(all, (d, cb) => {
+      if (d.resourceType === 'mainFrame') answered(d.webContentsId);
       const h = d.responseHeaders || {}; let changed = false;
       try {
         const top = topOf(d);

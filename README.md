@@ -4,7 +4,7 @@
 
 # Browser553: a free, open source web browser for Windows
 
-**Fast, private and yours to change, with an ad blocker, tab groups, page translation and an AI that runs on your own PC.**
+**All the tools you need in one browser, instead of a thousand websites. Easy to style until it feels yours, and it opens and edits your files.**
 
 Built on Chromium, so websites work as you expect. No account, no tracking, nothing sent to us.
 
@@ -17,6 +17,35 @@ Unpack the zip, then run `Install.cmd`. No administrator rights needed.
 <img src="docs/home.png" width="900" alt="The Browser553 web browser on Windows with its new tab page in a pink theme">
 
 </div>
+
+## Why Browser553?
+
+### 🧰 One browser instead of a thousand websites
+You know the routine: one website to convert a file, another to shrink a PDF, another to make a QR code, each with ads, limits and your files on its servers. Here the tools are already in the browser, and they work on your own PC.
+
+| You want to… | It's built in |
+|---|---|
+| Convert video, sound, pictures, documents, tables, archives | File converter |
+| Save a video, its sound or pictures from a link | Downloader |
+| Turn speech into text | Transcriber |
+| Edit, sign, join or shrink a PDF | PDF editor |
+| Draw, crop, resize, retouch | Paint |
+| Make files smaller | Shrink files |
+| Write, plan, remember | Documents, notebook, checklists, calendar |
+| Calculate, compare money and units, draw graphs | Calculators |
+| Record your screen, camera or voice | Recorder |
+| Make a QR code, a strong password, pick a colour | Small tools, one click away |
+| Compare prices and find coupon codes | Prices |
+| Translate a page, or ask an AI about it | On every page |
+
+### 🎨 It feels yours
+Styling is easy: choose one of over 260 looks, or change colours, fonts, shapes, tabs, buttons, backgrounds and shortcuts yourself, and see it at once.
+
+### 📂 It handles your files
+Put a file on the browser and it opens: PDFs, pictures, video, music, Word and Excel files, tables, code and archives. View it, change it, convert it, save it.
+
+### 🪶 Light on your PC
+Tabs you don't look at stop drawing, tabs you forgot can go to sleep, and heavy parts load only when you use them.
 
 ## Features
 
@@ -31,6 +60,14 @@ The website in this picture is made up.
 
 ### 🗂 Tab groups, only if you want them
 Right-click a tab to make a group with a name and a colour, or let the browser sort all your tabs in one click. Prefer vertical tabs? Put them on the side.
+
+### 🔁 A file converter that stays on your PC
+Turn video, sound, pictures, documents, tables, subtitles and archives into other formats. Nothing is uploaded. Turning an MP3 into a video? Design the background with colours, gradients, your logo, text and a moving sound wave.
+
+<img src="docs/converter.png" width="800" alt="The background editor in the file converter">
+
+### ⬇ Save from a link, and turn speech into text
+Paste a link to keep the video with sound, only the video, only the sound or the pictures. The transcriber writes down what is said in a file or a link, and it listens on your own PC.
 
 ### 🌍 Translate a whole page
 One click opens the page in your language through Google Translate. It can also ask, or do it by itself, on pages in a language you don't read.
@@ -73,7 +110,7 @@ A short introduction shows you around, then helps you move sign-ins, passwords a
 
 <img src="docs/intro.png" width="800" alt="The animated introduction">
 
-### 🧰 Tools built in
+### ✏ Small tools, always there
 Paint that tidies your shapes, documents, notebook, checklists, calendar, calculators with graphs, a recorder, QR codes and more.
 
 <img src="docs/tools.png" width="800" alt="The tools menu">
@@ -139,7 +176,8 @@ You can change the shortcuts in Settings.
 - **Torrents** show your IP address to the people sharing.
 - **Privacy protection** makes you harder to follow, not invisible. If being identified would be dangerous, use the official Tor Browser.
 - **The AI** is only as clever as the model your PC can run. Small models make mistakes, so check important things.
-- **Converting video** needs ffmpeg on the PC.
+- **Converting video, saving from links and transcribing** need free helper programs. Each has its own download button and a link to its makers, and nothing is downloaded until you press it.
+- **Saving from links** doesn’t work everywhere. Copy-protected films can’t be saved, and some sites, YouTube above all, sometimes refuse.
 - **Coupon codes** come from the web and may be old. Some shops block price checks.
 
 ## Questions

@@ -53,7 +53,7 @@ const DEFAULTS = {
   restore: true,
   sleepMinutes: 15,
   freeze: true,
-  sharedProcesses: true,
+  shareSites: false,
   adblock: 'strong',      // off | standard | strong
   adblockOff: [],
   adAllow: [],            // { site, host }: this one company may load on this one site

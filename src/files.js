@@ -2,14 +2,16 @@
 // Files you drop on or open in the browser: opening, saving, converting and shrinking them.
 const fs = require('fs'), path = require('path'), os = require('os'), { randomUUID } = require('crypto'), { spawn, execFile } = require('child_process');
 const { app, dialog, shell, BrowserWindow } = require('electron');
-const EXT = { image: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'svg', 'ico', 'tif', 'tiff', 'heic'], video: ['mp4', 'webm', 'mkv', 'mov', 'm4v', 'avi', 'ogv', 'wmv', 'flv', 'ts', '3gp'], audio: ['mp3', 'm4a', 'flac', 'ogg', 'opus', 'wav', 'aac', 'wma', 'aiff'], pdf: ['pdf'], zip: ['zip', 'rar', '7z', 'tar', 'gz', 'tgz'], doc: ['docx', 'odt', 'pptx', 'xlsx', 'epub'] };
+const EXT = { image: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'svg', 'ico', 'tif', 'tiff', 'heic'], video: ['mp4', 'webm', 'mkv', 'mov', 'm4v', 'avi', 'ogv', 'wmv', 'flv', 'ts', '3gp', 'mpg', 'mpeg', 'mts', 'm2ts', 'vob'], audio: ['mp3', 'm4a', 'flac', 'ogg', 'opus', 'wav', 'aac', 'wma', 'aiff', 'aif', 'ac3', 'amr', 'mka'], pdf: ['pdf'], zip: ['zip', 'rar', '7z', 'tar', 'gz', 'tgz'], doc: ['docx', 'odt', 'pptx', 'xlsx', 'epub'] };
 const extOf = (n) => path.extname(String(n)).slice(1).toLowerCase();
 const kindOf = (n) => Object.keys(EXT).find((k) => EXT[k].includes(extOf(n))) || 'text';
 const TO = { image: ['png', 'jpg', 'webp', 'avif', 'gif', 'bmp', 'ico', 'tiff', 'pdf'], video: ['mp4', 'webm', 'mkv', 'mov', 'gif', 'mp3', 'wav'], audio: ['mp3', 'm4a', 'ogg', 'opus', 'flac', 'wav'] };
+// Everything the file converter can make.
+const VIDEO = ['mp4', 'mkv', 'webm', 'mov', 'avi', 'wmv', 'm4v', 'mpg', 'flv', 'ts', 'ogv', '3gp'], SOUND = ['mp3', 'm4a', 'wav', 'flac', 'ogg', 'opus', 'aac', 'wma', 'aiff', 'ac3'];
 const NATIVE = new Set(['png', 'jpg', 'jpeg', 'webp', 'bmp', 'ico', 'pdf']); // made without ffmpeg
 const RISKY = /\.(exe|msi|bat|cmd|com|scr|ps1|vbs|js|jse|wsf|hta|lnk|reg|jar)$/i;
-let ff;
-const ffmpeg = () => { if (ff !== undefined && ff) return ff; const dirs = [...(process.env.PATH || '').split(';'), path.join(process.env.ProgramData || '', 'chocolatey/bin'), path.join(process.env.LOCALAPPDATA || '', 'Microsoft/WinGet/Links')]; ff = null; for (const d of dirs) { const p = d && path.join(d.replace(/"/g, ''), 'ffmpeg.exe'); if (p && path.isAbsolute(p) && fs.existsSync(p)) { ff = p; break; } } return ff; };
+let ff; const engines = require('./engines');
+const ffmpeg = () => { if (ff && fs.existsSync(ff)) return ff; const own = engines.where('ffmpeg'); if (own) return own; const dirs = [...(process.env.PATH || '').split(';'), path.join(process.env.ProgramData || '', 'chocolatey/bin'), path.join(process.env.LOCALAPPDATA || '', 'Microsoft/WinGet/Links')]; ff = null; for (const d of dirs) { const p = d && path.join(d.replace(/"/g, ''), 'ffmpeg.exe'); if (p && path.isAbsolute(p) && fs.existsSync(p)) { ff = p; break; } } return ff; };
 const freeName = (p) => { const e = path.extname(p), b = p.slice(0, p.length - e.length); let out = p; for (let i = 1; fs.existsSync(out); i++) out = `${b} (${i})${e}`; return out; };
 
 class Files {
@@ -43,12 +45,12 @@ class Files {
     } finally { if (tmp) fs.promises.rm(tmp, { force: true }).catch(() => {}); clearTimeout(this.wt); this.wt = setTimeout(() => { if (this.w && !this.w.isDestroyed()) this.w.destroy(); this.w = null; }, 60000); }
   }
   run(args, onTime) {
-    const bin = ffmpeg(); if (!bin) return Promise.reject(new Error('This needs the free program ffmpeg. Install it with: winget install Gyan.FFmpeg'));
+    const bin = ffmpeg(); if (!bin) return Promise.reject(new Error('This needs the free program FFmpeg. You can download it in Tools, File converter.'));
     return new Promise((ok, no) => {
       // Only plain files and pipes: a file from the internet must not make ffmpeg open addresses.
       const p = spawn(bin, ['-hide_banner', '-nostdin', '-y', '-protocol_whitelist', 'file,pipe', ...args], { windowsHide: true }); let err = '';
       p.stderr.on('data', (d) => { err = (err + d).slice(-4000); const m = /time=(\d+):(\d+):([\d.]+)/.exec(String(d)); if (m && onTime) onTime(+m[1] * 3600 + +m[2] * 60 + +m[3]); });
-      p.on('error', no); p.on('exit', (c) => (c === 0 ? ok() : no(new Error('This file could not be converted. ' + (err.trim().split('\n').at(-1) || '').slice(0, 160))))); if (onTime) onTime.proc = p;
+      p.on('error', no); p.on('exit', (c) => (c === 0 ? ok() : no(new Error('This file could not be converted. ' + (err.trim().split('\n').at(-1) || '').slice(0, 160))))); if (onTime) onTime.proc = { kill: () => execFile(path.join(process.env.SystemRoot || 'C:/Windows', 'System32/taskkill.exe'), ['/pid', String(p.pid), '/t', '/f'], { windowsHide: true }, () => p.kill()) }; // it may be a launcher with the real program behind it
     });
   }
   async convert(from, to, o = {}, say) {
@@ -56,13 +58,20 @@ class Files {
     if (kind === 'image' && !o.media) return this.picture(from, to, o);
     if (o.start > 0) args.push('-ss', String(+o.start)); if (o.end > 0) args.push('-to', String(+o.end));
     args.push('-i', from);
-    const q = Math.max(0, Math.min(100, o.quality ?? 70)), crf = Math.round(40 - q * 0.22), h = +o.height > 0 ? [`scale=-2:${+o.height}`] : [];
-    if (TO.audio.includes(type)) args.push('-vn', ...(type === 'mp3' ? ['-b:a', `${o.rate || 192}k`] : ['m4a', 'ogg', 'opus'].includes(type) ? ['-b:a', `${o.rate || 160}k`] : []));
+    const q = Math.max(0, Math.min(100, o.quality ?? 70)), crf = Math.round(40 - q * 0.22), h = +o.height > 0 ? [`scale=-2:${+o.height}`] : [], even = 'scale=trunc(iw/2)*2:trunc(ih/2)*2', rate = (d) => ['-b:a', `${+o.rate || d}k`];
+    // The same pictures in another box: nothing gets lost, and it takes seconds.
+    if (o.keep && ['mp4', 'mkv', 'mov', 'm4v', 'ts', 'flv'].includes(type) && !h.length && !(o.start > 0)) { const p = await this.probe(from); if (p.video === 'h264' && ['aac', 'mp3', ''].includes(p.audio)) { try { await this.run([...args, '-map', '0:v:0', '-map', '0:a:0?', '-c', 'copy', ...(/^(mp4|mov|m4v)$/.test(type) ? ['-movflags', '+faststart'] : []), to], say); return; } catch (e) { await fs.promises.rm(to, { force: true }).catch(() => {}); if (o.stopped?.()) throw e; } } }
+    if (type === 'aac') args.push('-vn', '-c:a', 'aac', ...rate(192)); else if (type === 'wma') args.push('-vn', '-c:a', 'wmav2', ...rate(192)); else if (type === 'ac3') args.push('-vn', '-c:a', 'ac3', ...rate(384)); else if (type === 'aiff') args.push('-vn');
+    else if (type === 'avi') args.push('-c:v', 'mpeg4', '-q:v', String(Math.round(12 - q * 0.1)), '-vf', h[0] || even, '-c:a', 'libmp3lame', ...rate(192)); else if (type === 'wmv') args.push('-c:v', 'wmv2', '-q:v', String(Math.round(12 - q * 0.1)), '-vf', h[0] || even, '-c:a', 'wmav2', ...rate(192)); else if (type === 'mpg') args.push('-c:v', 'mpeg2video', '-q:v', String(Math.round(12 - q * 0.1)), '-r', '25', '-vf', h[0] || even, '-c:a', 'mp2', ...rate(192)); else if (type === 'ogv') args.push('-c:v', 'libtheora', '-q:v', String(Math.round(3 + q * 0.07)), '-vf', h[0] || even, '-c:a', 'libvorbis');
+    else if (type === 'flv') args.push('-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'veryfast', '-crf', String(crf), '-vf', h[0] || even, '-c:a', 'aac', '-ar', '44100'); else if (type === 'webp') args.push('-an', '-c:v', 'libwebp_anim', '-loop', '0', '-q:v', String(q), '-vf', `fps=15,scale=${+o.height > 0 ? '-2:' + +o.height : "'min(640,iw)':-2"}`);
+    else if (TO.audio.includes(type)) args.push('-vn', ...(type === 'mp3' ? ['-b:a', `${o.rate || 192}k`] : ['m4a', 'ogg', 'opus'].includes(type) ? ['-b:a', `${o.rate || 160}k`] : []));
     else if (type === 'gif') args.push('-vf', `fps=12,scale=${+o.height > 0 ? '-2:' + +o.height : "'min(560,iw)':-2"}:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse`);
     else if (type === 'webm') args.push('-c:v', 'libvpx-vp9', '-crf', String(crf + 6), '-b:v', '0', '-row-mt', '1', '-cpu-used', '4', '-c:a', 'libopus', ...(h.length ? ['-vf', h[0]] : []));
     else args.push('-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'veryfast', '-crf', String(crf), '-vf', h[0] || 'scale=trunc(iw/2)*2:trunc(ih/2)*2', '-c:a', 'aac', ...(type === 'mp4' ? ['-movflags', '+faststart'] : []));
     try { await this.run([...args, to], say); } catch (e) { await fs.promises.rm(to, { force: true }).catch(() => {}); throw e; }
   }
+  // What is inside a video or sound file.
+  async probe(p) { const bin = ffmpeg(); if (!bin) return { video: '', audio: '', long: 0 }; const t = await new Promise((ok) => execFile(bin, ['-hide_banner', '-nostdin', '-protocol_whitelist', 'file,pipe', '-i', p], { windowsHide: true, timeout: 20000 }, (_e, _o, err) => ok(String(err)))), d = /Duration: (\d+):(\d+):([\d.]+)/.exec(t), v = [...t.matchAll(/Stream #.*Video: (\w+)([^\n]*)/g)].find((m) => !/attached pic/.test(m[2])); return { video: v?.[1] || '', audio: /Stream #.*Audio: (\w+)/.exec(t)?.[1] || '', long: d ? +d[1] * 3600 + +d[2] * 60 + +d[3] : 0, size: /(\d{2,5})x(\d{2,5})/.exec(v?.[2] || '')?.slice(1).map(Number) || null }; }
   async make(w, id, type, o = {}) {
     const from = this.path(id), kind = kindOf(from); if (!(TO[kind] || []).includes(type) && type !== extOf(from)) throw new Error('That format isn’t possible for this file.');
     const to = freeName(path.join(o.folder || path.dirname(from), path.basename(from, path.extname(from)) + (o.tag ? ' ' + o.tag : '') + '.' + type)), total = +o.length || 0;
@@ -90,4 +99,4 @@ class Files {
 }
 // Windows' own tar reads zip files too, and refuses paths that climb out of the folder.
 async function untar(file, to) { await fs.promises.mkdir(to, { recursive: true }); await new Promise((ok, no) => execFile(path.join(process.env.SystemRoot || 'C:/Windows', 'System32/tar.exe'), ['-xf', file, '-C', to], { windowsHide: true, timeout: 1800e3 }, (e) => (e ? no(new Error('This archive could not be opened.')) : ok())).stdin.end()); }
-module.exports = { Files, kindOf, extOf, ffmpeg, untar, freeName, TO, NATIVE, RISKY };
+module.exports = { Files, VIDEO, SOUND, kindOf, extOf, ffmpeg, untar, freeName, TO, NATIVE, RISKY };

@@ -85,7 +85,7 @@ async function open() {
   const id = p.get('f') || p.get('d'); if (id) { F = await call('fileInfo', id); src = 'browser553://file/' + F.id; name = F.name; } ext = (/\.(\w+)$/.exec(name) || [])[1]?.toLowerCase() || ''; heading();
   if (/^(m3u8)$/.test(ext) || /\.m3u8(\?|$)/.test(src)) {
     if (F) src = (await text()).split(/\r?\n/).find((l) => /^https?:/.test(l)) || src; const v = h('video', { controls: true, autoplay: true }), note = h('p', { className: 'lead' }); body.replaceChildren(v, note);
-    if (!Hls.isSupported()) return oops('Live streams aren’t supported here.');
+    await lib('hls.js'); if (!Hls.isSupported()) return oops('Live streams aren’t supported here.');
     const x = new Hls({ enableWorker: false }), me = await call('streamAsk', src).catch(() => null), using = h('div', { className: 'tools' }); if (me?.on) { using.append(h('small', {}, `Using your ${me.site} sign-in`), sure('Reset sign-in', 'Sign out there?', () => call('streamReset', src), 'sm')); tools.replaceChildren(using); }
     x.on(Hls.Events.ERROR, async (_e, d) => {
       if (!d.fatal) return; x.destroy(); const code = d.response?.code, shut = code === 401 || code === 403 || d.details === 'manifestParsingError', again = button('Try again', () => location.reload()); if (!shut || !me) return body.replaceChildren(h('p', { className: 'note' }, 'This stream isn’t available. It may have ended.'), h('div', { className: 'acts' }, again));

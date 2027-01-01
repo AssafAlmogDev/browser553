@@ -1,7 +1,7 @@
 // The PDF editor: draw, write, mark, cover, sign and rearrange, on the pages themselves.
 // Each page keeps its own list of things you added, in points from its top left corner. The file only changes when you save.
 async function pdfEditor({ bytes, name, file, saveAs, plain }) {
-  const J = await import('./pdfjs.js'), L = PDFLib, SVG = 'http://www.w3.org/2000/svg'; J.GlobalWorkerOptions.workerSrc = './pdfjs-worker.js';
+  await lib('pdf-lib.js'); const J = await import('./pdfjs.js'), L = PDFLib, SVG = 'http://www.w3.org/2000/svg'; J.GlobalWorkerOptions.workerSrc = './pdfjs-worker.js';
   const se = (t, a = {}, ...k) => { const e = document.createElementNS(SVG, t); for (const n in a) if (a[n] != null) e.setAttribute(n, a[n]); e.append(...k); return e; };
   const root = h('div', { className: 'px' }), bar = h('div', { className: 'pxb', role: 'toolbar', 'aria-label': 'PDF tools' }), opts = h('div', { className: 'pxo' }), side = h('div', { className: 'pxs' }), view = h('div', { className: 'pxv', tabIndex: 0 }), stat = h('button', { className: 'pxn', title: 'Fit the width' });
   const docs = [], ask = (wrong) => new Promise((r) => { const i = h('input', { type: 'password', className: 'field', placeholder: 'Password of this PDF', autocomplete: 'off' }); view.replaceChildren(h('form', { className: 'pxask', onsubmit: (e) => { e.preventDefault(); view.replaceChildren(); r(i.value); } }, h('b', {}, wrong ? 'That password isn’t right' : 'This PDF has a password'), i, h('button', { className: 'btn main' }, 'Open'))); i.focus(); });

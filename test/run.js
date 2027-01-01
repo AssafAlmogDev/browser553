@@ -6,7 +6,7 @@ const { DatabaseSync } = require('node:sqlite');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'browser553-test-'));
 process.env.BROWSER553_DATA = path.join(tmp, 'data'); process.env.BROWSER553_FAKE_HOME = path.join(tmp, 'home'); process.env.BROWSER553_DOWNLOADS = path.join(tmp, 'dl'); fs.mkdirSync(path.join(tmp, 'dl'));
 const shots = process.env.SHOTS, part = process.env.PART; // browse | look | data | tools | net | online | youtube
-app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion'); // several test windows overlap
+if (!process.env.OCC) app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion'); // several test windows overlap
 app.commandLine.appendSwitch('use-fake-device-for-media-stream'); // a pretend microphone and camera, never the real ones
 process.on('uncaughtException', (e) => { failed.push('uncaught: ' + e.message); console.log('FAIL  UNCAUGHT', e.stack); });
 process.on('unhandledRejection', (e) => { failed.push('unhandled: ' + (e && e.message)); console.log('FAIL  UNHANDLED', e && e.stack); });
@@ -250,7 +250,7 @@ const server = http.createServer((q, r) => { const p = PAGES[q.url.split('?')[0]
   const kit = { w, ui, ctx, CMD, js, ok, until, sleep, shot, go, base, PAGES, saveSettings, tmp, toUrl };
   if (['window', 'sets', 'pages', 'files', 'ai', 'desk'].includes(part)) await require('./new')[part](kit);
 
-  if (['keys', 'stays', 'hands', 'seats', 'human'].includes(part)) await require('./latest')[part](kit);
+  if (['keys', 'stays', 'hands', 'seats', 'human', 'full', 'make'].includes(part)) await require('./latest')[part](kit);
   if (['groups', 'side', 'first', 'drag', 'fresh', 'detect'].includes(part)) await require('./side')[part](kit);
 
   if (process.env.PROBE) await require(process.env.PROBE)(kit);

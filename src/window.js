@@ -1,6 +1,6 @@
 'use strict';
 const path = require('path');
-const { BrowserWindow, WebContentsView, Menu, dialog } = require('electron');
+const { BrowserWindow, WebContentsView, Menu, dialog, screen } = require('electron');
 const { nightCSS, nightNow, nightColor } = require('./night');
 const { pip, isOpen } = require('./pip');
 const Themes = require('../ui/themes');
@@ -55,7 +55,7 @@ class Tab {
       webPreferences: win.tabPrefs(this.priv),
     });
     this.view.setBackgroundColor(Themes.find(ctx.settings.data).card);
-    this.view.setBorderRadius(win.fullscreenTab ? 0 : ctx.settings.data.radius);
+    this.view.setBorderRadius(win.fullscreenTab || win.bare ? 0 : ctx.settings.data.radius);
     if (!adopted) this.view.webContents.setZoomFactor(ctx.settings.data.defaultZoom / 100);
     this.view.setVisible(false);
     const wc = this.wc;
@@ -335,7 +335,7 @@ class Browser553Window {
     this.win.loadURL('browser553://ui/index.html' + (tor ? '?tor' : isPrivate ? '?private' : ''));
     this.win.on('resize', () => { if (this.overlayKind !== 'ring' && !STAY.has(this.overlayKind)) this.hideOverlay(); this.layout(); });
     this.win.on('move', () => { if (this.overlayKind !== 'ring' && !STAY.has(this.overlayKind)) this.hideOverlay(); });
-    this.win.on('leave-full-screen', () => { this.userFull = false; if (this.fullscreenTab) this.fullscreenTab.wc?.mainFrame.executeJavaScript('document.exitFullscreen()').catch(() => {}); });
+    this.win.on('leave-full-screen', () => { this.userFull = false; this.full(false); if (this.fullscreenTab) this.fullscreenTab.wc?.mainFrame.executeJavaScript('document.exitFullscreen()').catch(() => {}); });
     this.win.on('close', (e) => { ctx.saveSession(true); if (ctx.keepInTray(this)) { e.preventDefault(); this.win.hide(); return; } if (!ctx.leaving && !this.canClose()) { e.preventDefault(); return; } if (!this.kept && !ctx.leaving) { e.preventDefault(); if (this.keeping) return; this.keeping = true; this.lastSaves().then(() => setTimeout(() => { this.kept = true; if (!this.win.isDestroyed()) this.win.close(); })); return; } this.closing = true; });
     this.win.on('closed', () => { this.closing = true; ctx.windows.delete(this); for (const t of this.tabs) t.drop(); const o = this.overlay && this.overlay.webContents; if (o && !o.isDestroyed()) o.close(); const v = this.side && this.side.webContents; if (v && !v.isDestroyed()) v.close(); ctx.windowClosed(this); });
   }
@@ -499,15 +499,26 @@ class Browser553Window {
     this.fullscreenTab = on ? tab : null;
     // By now Chromium has already made the window full screen, so only F11 tells whether you wanted that before the video.
     if (on) this.win.setFullScreen(true); else if (!this.userFull) this.win.setFullScreen(false);
-    (on ? tab : was).view?.setBorderRadius(on ? 0 : this.ctx.settings.data.radius);
+    (on ? tab : was).view?.setBorderRadius(on || this.bare ? 0 : this.ctx.settings.data.radius);
     this.layout();
   }
+  // F11: only the page. The bars come back while the mouse is at the top, or while you type in them.
+  full(on = !this.userFull) {
+    clearInterval(this.fullTimer); this.userFull = on; this.peek = false; if (on !== this.win.isFullScreen() && !(this.fullscreenTab && !on)) this.win.setFullScreen(on); this.setBare(on); if (!on) return;
+    this.hideOverlay(); this.active?.wc?.focus();
+    this.fullTimer = setInterval(() => {
+      if (this.closing || this.win.isDestroyed()) return clearInterval(this.fullTimer); if (this.fullscreenTab) return;
+      const p = (this.ctx.cursor || (() => screen.getCursorScreenPoint()))(), b = this.win.getBounds(), x = p.x - b.x, y = p.y - b.y, inside = x >= 0 && x < b.width && y >= 0 && y < b.height, s = this.slot || {}, side = s.x > 60 && x < (this.peek ? s.x + 12 : 2);
+      this.setBare(!(this.overlayKind || this.win.webContents.isFocused() || (inside && (side || y < (this.peek ? (s.y || 90) + 12 : 2)))));
+    }, 120);
+  }
+  setBare(on) { this.peek = !on; if (!!this.bare === on) return; this.bare = on; for (const t of this.tabs) t.view?.setBorderRadius(on || this.fullscreenTab === t ? 0 : this.ctx.settings.data.radius); this.layout(); }
   layout() {
     if (!this.active || !this.active.view || this.win.isDestroyed()) return;
-    const [width, height] = this.win.getContentSize(); if (this.side) { const r = this.sideSlot, on = this.sideOn && !this.fullscreenTab && r && r.width > 40; this.side.setVisible(!!on); if (on) this.side.setBounds(r); }
+    const [width, height] = this.win.getContentSize(); if (this.side) { const r = this.sideSlot, on = this.sideOn && !this.fullscreenTab && !this.bare && r && r.width > 40; this.side.setVisible(!!on); if (on) this.side.setBounds(r); }
     if (this.fullscreenTab) { this.win.contentView.addChildView(this.active.view); return this.active.view.setBounds({ x: 0, y: 0, width, height }); }
-    if (this.panesShown()) { const r = this.paneRects(); return this.panes.tabs.forEach((t, i) => t.view && t.view.setBounds(r[i])); }
-    this.active.view.setBounds(this.slot);
+    const slot = this.slot; if (this.bare) this.slot = { x: 0, y: 0, width, height }; try { if (this.panesShown()) { const r = this.paneRects(); return this.panes.tabs.forEach((t, i) => t.view && t.view.setBounds(r[i])); }
+    this.active.view.setBounds(this.slot); } finally { this.slot = slot; }
   }
   setSlot(r) { this.slot = Object.fromEntries(['x', 'y', 'width', 'height'].map((k) => [k, Math.max(0, Math.round(+r[k] || 0))])); this.layout(); if (this.panes) this.changed(); }
 

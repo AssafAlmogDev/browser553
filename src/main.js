@@ -42,8 +42,8 @@ else {
 // A backup that waits to be put back takes its place now, before anything is open.
 if (!blocked) try { require('./backup').swapIn(app.getPath('userData')); } catch (e) { console.error('Restore:', e); }
 let early = {}; try { early = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'settings.json'), 'utf8')); } catch {}
-// Tabs of the same website share one process, which saves a lot of memory.
-if (early.sharedProcesses !== false) app.commandLine.appendSwitch('process-per-site');
+// Tabs of one website can share a process. That saves memory, but on heavy sites such as Reddit every tab then waits for the others: twice as slow.
+if (early.shareSites === true) app.commandLine.appendSwitch('process-per-site');
 app.commandLine.appendSwitch('disk-cache-size', String(600 * 1024 * 1024)); // a roomier cache makes repeat visits faster
 if (early.smooth === false) app.commandLine.appendSwitch('disable-smooth-scrolling');
 // Keep browsing and write unexpected errors to a file, instead of Electron's blocking popup.
@@ -90,13 +90,21 @@ const serveUI = (ses, isPrivate) => async (req) => {
   } catch { return new Response('Not found', { status: 404 }); }
 };
 // Files you downloaded, opened in the built-in viewer.
+// A player asks for a video in pieces, and jumps around in it. Without pieces, most videos don't start at all.
+const PLAYS = { mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/mp4', webm: 'video/webm', mkv: 'video/x-matroska', ogv: 'video/ogg', mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', opus: 'audio/ogg', flac: 'audio/flac', wav: 'audio/wav' };
+async function piece(file, req) {
+  let st; try { st = await fs.promises.stat(file); } catch { return new Response('', { status: 404 }); } const size = st.size, m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get('range') || ''), h = { 'Content-Type': PLAYS[path.extname(file).slice(1).toLowerCase()], 'Accept-Ranges': 'bytes' }; let a = 0, b = size - 1;
+  if (m && (m[1] || m[2])) { if (m[1]) { a = +m[1]; if (m[2]) b = Math.min(b, +m[2]); } else a = Math.max(0, size - +m[2]); if (a > b) return new Response('', { status: 416, headers: { ...h, 'Content-Range': `bytes */${size}` } }); h['Content-Range'] = `bytes ${a}-${b}/${size}`; }
+  h['Content-Length'] = String(Math.max(0, b - a + 1)); if (req.method === 'HEAD' || !size) return new Response(null, { status: 200, headers: h });
+  return new Response(require('stream').Readable.toWeb(fs.createReadStream(file, { start: a, end: b, highWaterMark: 262144 })), { status: h['Content-Range'] ? 206 : 200, headers: h });
+}
 async function serveFile(req, u) {
   // Only Browser553's own pages may read your files; websites get nothing.
   const from = req.headers.get('origin'); if ((from && !/^browser553:\/\/(view|file|work|paint|tool)$/.test(from)) || (req.referrer && /^https?:/.test(req.referrer))) return new Response('', { status: 404 });
  
   const id = u.pathname.split('/')[1], d = ctx.files.map.has(id) ? { path: ctx.files.map.get(id) } : ctx.downloads.list.find((x) => String(x.id) === id && x.state === 'completed');
   if (!d || !/^browser553:\/\/(view|file|work|paint|tool)\//.test(req.referrer || 'browser553://view/')) return new Response('', { status: 404 });
-  const r = await net.fetch(require('url').pathToFileURL(d.path).href, { headers: req.headers, bypassCustomProtocolHandlers: true });
+  const r = PLAYS[path.extname(d.path).slice(1).toLowerCase()] ? await piece(d.path, req) : await net.fetch(require('url').pathToFileURL(d.path).href, { headers: req.headers, bypassCustomProtocolHandlers: true });
   const h = new Headers(r.headers); h.set('Access-Control-Allow-Origin', from || 'browser553://view'); h.set('Vary', 'Origin'); h.set('Cache-Control', 'no-store'); h.set('X-Content-Type-Options', 'nosniff'); if (/\.pdf$/i.test(d.path)) h.set('Content-Type', 'application/pdf'); else h.set('Content-Security-Policy', /\.x?html?$/i.test(d.path) ? 'sandbox allow-scripts allow-popups allow-modals allow-forms' : 'sandbox');
   return new Response(r.body, { status: r.status, headers: h });
 }
@@ -201,7 +209,7 @@ const ACTIONS = {
   bookmark: ['Bookmark this page', 'ctrl+d', (w) => toggleBookmark(w)], history: ['History', 'ctrl+h', (w) => w.open('library/#history')], downloads: ['Downloads', 'ctrl+j', (w) => w.open('library/#downloads')], settings: ['Settings', 'ctrl+,', (w) => w.open('settings/')], print: ['Print', 'ctrl+p', (w) => w.active.wc.print()], savePage: ['Save page as PDF', 'ctrl+s', (w) => ctx.savePage(w.active, 'pdf')], openFile: ['Open a file', 'ctrl+o', (w) => CMD.fileOpen(w)],
   split: ['Split screen on or off', 'ctrl+\\', (w) => CMD.split(w)], reader: ['Clean reading', 'ctrl+shift+a', (w) => CMD.reader(w)], pip: ['Pop out video', 'alt+p', (w) => popOut(w)], ai: ['AI', 'ctrl+shift+y', (w) => w.open('ai/')], aiSide: ['AI beside the page', 'alt+s', (w) => w.aiSide()], translate: ['Translate this page', 'alt+t', (w) => CMD.translateFlip(w)], slowTabs: ['Find slow tabs', '', (w) => w.open('stats/#tabs')], checkUpdate: ['Check for a new version', '', (w) => CMD.appUpdateCheck(w).then((v) => w.send('toast', v.error || (v.newer ? 'Version ' + v.v + ' is here' : 'You have the newest version')))], aiTop: ['AI on top of everything', 'alt+a', () => ctx.agent.float()], night: ['Night mode', 'ctrl+shift+l', () => saveSettings({ night: { ...settings().night, on: !settings().night.on } })],
   mixer: ['Sound mixer', 'ctrl+shift+m', (w) => w.pop('mixer')], exts: ['Extensions', 'ctrl+shift+e', (w) => w.pop('exts')], time: ['Clock and calendar', 'ctrl+shift+k', (w) => w.pop('time')], mute: ['Mute this tab', 'ctrl+m', (w) => w.active.wc.setAudioMuted(!w.active.wc.isAudioMuted())], shot: ['Picture of the page', 'ctrl+shift+s', (w) => ctx.takeShot(w)],
-  zoomIn: ['Zoom in', 'ctrl+=', (w) => zoom(w, 1)], zoomOut: ['Zoom out', 'ctrl+-', (w) => zoom(w, -1)], zoomReset: ['Normal zoom', 'ctrl+0', (w) => zoom(w, 0)], fullscreen: ['Full screen', 'f11', (w) => { w.userFull = !w.win.isFullScreen(); w.win.setFullScreen(w.userFull); }], devtools: ['Developer tools', 'f12', (w) => w.active.wc.toggleDevTools()], hide: ['Hide something on this page', '', (w) => isWeb(w.active.url) && w.active.pick()],
+  zoomIn: ['Zoom in', 'ctrl+=', (w) => zoom(w, 1)], zoomOut: ['Zoom out', 'ctrl+-', (w) => zoom(w, -1)], zoomReset: ['Normal zoom', 'ctrl+0', (w) => zoom(w, 0)], fullscreen: ['Full screen', 'f11', (w) => w.full()], devtools: ['Developer tools', 'f12', (w) => w.active.wc.toggleDevTools()], hide: ['Hide something on this page', '', (w) => isWeb(w.active.url) && w.active.pick()],
 };
 ctx.ACTIONS = ACTIONS;
 let SHORTCUTS = {};
@@ -315,7 +323,7 @@ function applyLook() {
     w.win.setTitleBarOverlay(w.overlayColors());
     w.win.setBackgroundColor(t.bg);
     for (const tab of w.tabs) if (tab.view) {
-      if (!w.fullscreenTab) tab.view.setBorderRadius(s.radius);
+      if (!w.fullscreenTab && !w.bare) tab.view.setBorderRadius(s.radius);
       tab.view.setBackgroundColor(t.card);
       if (night !== ctx.lastNight) tab.night();
     }
@@ -668,7 +676,7 @@ const CMD = {
   passwordsDeleteFile: async () => { if (ctx.csv) { await fs.promises.rm(ctx.csv, { force: true }); ctx.csv = null; } },
   restart: () => { for (const w of ctx.windows) { ctx.saveSession(true); break; } for (const w of ctx.windows) if (!w.canClose()) return; ctx.leaving = true; app.relaunch(); app.quit(); },
 };
-require('./bring')(ctx, CMD, { importer, broadcast }); require('./translate')(ctx, CMD, { saveSettings }); require('./slow')(ctx, CMD); require('./detect')(ctx, CMD, { broadcast });
+require('./bring')(ctx, CMD, { importer, broadcast }); require('./translate')(ctx, CMD, { saveSettings }); require('./slow')(ctx, CMD); require('./detect')(ctx, CMD, { broadcast }); require('./media')(ctx, CMD, { broadcast }); require('./turn')(ctx, CMD, { broadcast });
 more(ctx, CMD, { toUrl, saveSettings, isWeb, isInternal, focusedNormal, focused, anyTab, zoom, popOut, bookmarksChanged, broadcast, importer, addBookmarks, readKeys, PARTITION, ASK, settings, HOME });
 // Pages that show things from outside (files, articles, torrents, shops) may only use what they need. If one of them is ever tricked,
 // it still can't reach passwords, cookies, backups, extensions, the AI key or a waiting upload.
