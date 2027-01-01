@@ -56,7 +56,7 @@ const server = http.createServer((q, r) => { const p = PAGES[q.url.split('?')[0]
   const go = async (u) => { w.active.wc.loadURL(u).catch(() => {}); await until(() => w.active.wc.getURL().startsWith(u) && !w.active.wc.isLoading()); };
 
   if (part === 'browse') {
-  ok('first run shows the introduction', await until(() => js(w.active.wc, 'document.querySelector("#s h1")?.ariaLabel.includes("Browser553")&&!document.body.innerText.includes("[object")'))); await sleep(2500); await shot('intro0'); for (const i of [1, 2, 3, 4, 5, 6]) { await js(w.active.wc, `show(${i})`); await sleep(1900); await shot('intro' + i); } await js(w.active.wc, 'show(5)'); await sleep(200); ok('it offers to bring your data', await js(w.active.wc, '!!document.querySelector("#imp")')); await js(w.active.wc, 'show(7)'); ok('and to pick a look', await until(() => js(w.active.wc, 'document.querySelectorAll(".th").length===6'))); await sleep(900); await shot('welcome');
+  ok('first run shows the introduction', await until(() => js(w.active.wc, 'document.querySelector("#s h1")?.ariaLabel.includes("Browser553")&&!document.body.innerText.includes("[object")'))); await sleep(2500); await shot('intro0'); for (const i of [1, 2, 3, 4, 5, 6]) { await js(w.active.wc, `show(${i})`); await sleep(1900); await shot('intro' + i); } await js(w.active.wc, 'show(5)'); await sleep(200); ok('it offers to bring your data', await js(w.active.wc, '!!document.querySelector("#imp")')); await js(w.active.wc, 'show(SCENES.length-1)'); ok('and to pick a look', await until(() => js(w.active.wc, 'document.querySelectorAll(".th").length===6'))); await sleep(900); await shot('welcome');
   ok('page area is placed below the toolbar', await until(() => w.slot.y > 80 && w.slot.width > 900), JSON.stringify(w.slot));
   ok('address box understands input', toUrl('example.com') === 'https://example.com' && toUrl('localhost:3000') === 'http://localhost:3000' && toUrl('what is 2.5').includes('google') && toUrl('me@x.com').includes('google'));
 
@@ -251,7 +251,7 @@ const server = http.createServer((q, r) => { const p = PAGES[q.url.split('?')[0]
   const kit = { w, ui, ctx, CMD, js, ok, until, sleep, shot, go, base, PAGES, saveSettings, tmp, toUrl };
   if (['window', 'sets', 'pages', 'files', 'ai', 'desk'].includes(part)) await require('./new')[part](kit);
 
-  if (['keys', 'stays', 'hands', 'seats', 'human', 'full', 'make', 'dress', 'exts', 'fixes', 'squeeze', 'stuck'].includes(part)) await require('./latest')[part](kit);
+  if (['keys', 'stays', 'hands', 'seats', 'human', 'full', 'make', 'dress', 'exts', 'fixes', 'squeeze', 'stuck', 'hello'].includes(part)) await require('./latest')[part](kit);
   if (['groups', 'side', 'first', 'drag', 'fresh', 'detect'].includes(part)) await require('./side')[part](kit);
 
   if (process.env.PROBE) await require(process.env.PROBE)(kit);
