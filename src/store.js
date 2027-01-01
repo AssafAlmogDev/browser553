@@ -53,6 +53,8 @@ const DEFAULTS = {
   pattern: 'stars',
   name: '',
   night: { on: false, level: 35, warm: 30, auto: false, from: '21:00', to: '07:00' },
+  siteLook: 'off',        // websites in your own style: off | colours | pattern
+  siteLookOff: [],        // websites that keep their own
   darkSites: 'theme',     // theme | light | dark
   search: 'google',
   engines: [],            // your own: { id, name, url } with %s where the words go

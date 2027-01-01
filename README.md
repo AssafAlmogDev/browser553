@@ -78,7 +78,7 @@ One click opens the page in your language through Google Translate. It can also 
 See how much processor and memory every tab uses, and put the greedy one to sleep.
 
 ### 🎨 Make it yours
-Over 260 themes and complete looks, from a grey 1995 office to a green 1983 screen. Make your own, get a random background on every new tab, and change the tabs, buttons, fonts and shortcuts.
+Over 260 themes and complete looks, from a grey 1995 office to a green 1983 screen. Make your own, get a random background on every new tab, and change the tabs, buttons, fonts and shortcuts. Websites can wear your colours and pattern too.
 
 <img src="docs/themes.png" width="800" alt="The theme gallery">
 

@@ -6,7 +6,7 @@ const { ElectronChromeExtensions } = require('electron-chrome-extensions');
 const { JsonFile, History, Vault, DEFAULTS, SEARCH, file } = require('./store');
 const { Browser553Window, earlyWindow, isInternal, isWeb } = require('./window');
 const { NAMES } = require('./groups');
-const { nightNow, nightCSS } = require('./night');
+const { nightNow, nightCSS } = require('./night'), { siteLook } = require('./sitelook');
 const { pip } = require('./pip');
 const importer = require('./importer');
 const privacy = require('./privacy');
@@ -279,7 +279,7 @@ const publicSettings = () => ({ ...settings(), backupPass: !!settings().backupPa
 const CHECK = {
   theme: (v) => typeof v === 'string', customThemes: (v) => Array.isArray(v) && v.every(Themes.valid), tabs: (v) => ['top', 'side'].includes(v),
   radius: (v) => v >= 0 && v <= 28, pattern: (v) => Themes.PATTERNS.some(([k]) => k === v), font: (v) => v in Themes.FONTS, shape: (v) => ['pill', 'attached', 'box', 'line'].includes(v), effect: (v) => Themes.EFFECTS.some(([k]) => k === v), name: (v) => typeof v === 'string' && v.length <= 40,
-  darkSites: (v) => ['theme', 'light', 'dark'].includes(v), search: (v) => Object.hasOwn(SEARCH, v) || settings().engines.some((e) => e.id === v), engines: (v) => Array.isArray(v) && v.every((e) => e.id && e.name && /^https?:\/\/\S+/.test(e.url)),
+  siteLook: (v) => ['off', 'colours', 'pattern'].includes(v), siteLookOff: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string'), darkSites: (v) => ['theme', 'light', 'dark'].includes(v), search: (v) => Object.hasOwn(SEARCH, v) || settings().engines.some((e) => e.id === v), engines: (v) => Array.isArray(v) && v.every((e) => e.id && e.name && /^https?:\/\/\S+/.test(e.url)),
   sites: (v) => Array.isArray(v) && v.every((x) => { try { return /^(https?|browser553):/.test(x.url) && !!new URL(x.url) && /^[\w./-]*$/.test(x.alias); } catch { return false; } }),
   sleepMinutes: (v) => [0, 1, 5, 15, 30, 60].includes(v), adblock: (v) => ['off', 'standard', 'strong'].includes(v), dns: (v) => Object.hasOwn(DNS, v), ip: (v) => ['direct', 'tor', 'proxy'].includes(v), proxy: (v) => v === '' || /^(socks5|socks4|https?):\/\/[\w.-]+:\d+$/i.test(v),
   httpTrusted: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string'), streamLogins: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string'), adLists: (v) => Array.isArray(v) && v.every((u) => /^https:\/\//.test(u)), historyDays: (v) => [-1, 0, 1, 7, 30, 90, 365].includes(v), parts: (v) => v >= 1 && v <= 16, torrentUpload: (v) => v >= 1 && v <= 100000,
@@ -315,11 +315,13 @@ function saveSettings(patch) {
   if (before.splitGap !== settings().splitGap) for (const w of ctx.windows) w.layout();
   return publicSettings();
 }
+// What a website gets of your style. Tor windows give nothing away, and a site you switched it off for keeps its own.
+ctx.lookFor = (url, wc) => { const s = settings(); if (s.siteLook === 'off' || ctx.tabs.get(wc.id)?.win.tor) return null; let h; try { h = new URL(url).hostname; } catch { return null; } return s.siteLookOff.includes(h) ? null : siteLook(s); };
 function applyLook() {
   const s = settings(), t = Themes.find(s);
   nativeTheme.themeSource = s.darkSites === 'theme' ? (Themes.isDark(t) ? 'dark' : 'light') : s.darkSites;
   broadcast('settings', publicSettings());
-  const night = JSON.stringify([s.night, nightNow(s.night)]);
+  const night = JSON.stringify([s.night, nightNow(s.night)]), look = JSON.stringify([s.siteLook, s.siteLookOff, siteLook(s)?.id]), relook = look !== ctx.lastSiteLook; ctx.lastSiteLook = look;
   for (const w of ctx.windows) {
     w.win.setTitleBarOverlay(w.overlayColors());
     w.win.setBackgroundColor(t.bg);
@@ -327,6 +329,7 @@ function applyLook() {
       if (!w.fullscreenTab && !w.bare) tab.view.setBorderRadius(s.radius);
       tab.view.setBackgroundColor(t.card);
       if (night !== ctx.lastNight) tab.night();
+      if (relook && isWeb(tab.url)) tab.wc.send('browser553:look', ctx.lookFor(tab.url, tab.wc));
     }
   }
   ctx.lastNight = night;
@@ -518,13 +521,14 @@ const CMD = {
     Menu.buildFromTemplate([
       { label: u.protocol === 'https:' ? `${u.hostname} — secure connection` : `${u.hostname} — not secure`, enabled: false }, { type: 'separator' },
       { label: `Block ads and trackers here${t.blocked ? ` (${t.blocked} blocked)` : ''}`, type: 'checkbox', enabled: settings().adblock !== 'off', checked: settings().adblock !== 'off' && !ctx.adRule(u.href), click: () => CMD.adSite(w, !!ctx.adRule(u.href)) },
+      settings().siteLook !== 'off' && { label: 'Use my style here', type: 'checkbox', checked: !settings().siteLookOff.includes(u.hostname), click: () => { const l = settings().siteLookOff; saveSettings({ siteLookOff: l.includes(u.hostname) ? l.filter((h) => h !== u.hostname) : [...l, u.hostname] }); } },
       toggle('Hide my fingerprint here', 'fingerprintOff', settings().fingerprint), toggle('Block other companies’ cookies here', 'cookies3pOn', settings().block3p),
       { label: 'Forget cookies when I close the browser', type: 'checkbox', checked: settings().cookiesForget.includes(u.hostname), enabled: !w.active.hush, click: () => { const l = settings().cookiesForget; saveSettings({ cookiesForget: l.includes(u.hostname) ? l.filter((h) => h !== u.hostname) : [...l, u.hostname] }); } },
       { label: 'This site’s cookies', click: () => w.send('pop', { kind: 'cookies' }) },
       { label: 'Show parts I hid here', enabled: settings().hidden.some((x) => x.host === u.hostname), click: () => { CMD.unhide(w, u.hostname); t.wc.reload(); } }, { type: 'separator' },
       perm('Camera', 'camera'), perm('Microphone', 'microphone'), perm('Location', 'geolocation'), perm('Notifications', 'notifications'), { label: 'All permissions', click: () => w.open('library/#permissions') }, { type: 'separator' },
       { label: 'Forget this site (cookies and data)', click: async () => { await t.wc.session.clearData({ origins: [u.origin] }); t.wc.reload(); } },
-    ]).popup({ window: w.win });
+    ].filter(Boolean)).popup({ window: w.win });
   },
   fill: (w) => {
     const t = w.active, wc = t.wc, origin = originOf(t.url), list = ctx.loginsFor(t.url);

@@ -138,6 +138,7 @@ module.exports = function setup(ctx) {
   ipcMain.on('browser553:shield', (e, href) => {
     const out = { css: '', code: shield.volume + shield.drm };
     try {
+      if (!e.senderFrame?.parent && /^http/.test(href)) out.look = ctx.lookFor(href, e.sender);
       const top = (e.senderFrame && e.senderFrame.top && e.senderFrame.top.url) || href, http = /^http/.test(href), page = /^http/.test(top) ? top : href;
       // Google's sign-in page is told the truth about this PC: a disguise there only looks suspicious.
       if (S().fingerprint && !off('fingerprintOff', page) && hostname(page) !== 'accounts.google.com' && /^http/.test(page)) {
