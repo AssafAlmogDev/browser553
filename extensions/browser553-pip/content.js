@@ -1,6 +1,6 @@
 // A small "Pop out" button that appears when you hover any video.
 (() => {
-  let host, btn, video, hideTimer, last = 0, enabled = true;
+  let host, btn, video, hideTimer, awayTimer, over = null, away = false, last = 0, enabled = true;
   try {
     chrome.storage.local.get({ button: true }, (s) => { enabled = s.button; });
     chrome.storage.onChanged.addListener((c) => { if (c.button) { enabled = c.button.newValue; if (!enabled) hide(); } });
@@ -22,6 +22,12 @@
     btn.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); if (video) b553Pip(video); hide(); });
   }
   function hide() { if (btn) btn.classList.remove('on'); }
+  // After 5 seconds over a video the button goes away, so you can click what is behind it.
+  // It comes back when the mouse leaves the video and returns.
+  function left() { clearTimeout(awayTimer); over = null; away = false; hide(); }
+  function entered(v) { left(); over = v; awayTimer = setTimeout(() => { away = true; hide(); }, 5000); }
+  document.addEventListener('pointerout', (e) => { if (!e.relatedTarget) left(); }, { passive: true, capture: true });
+  document.addEventListener('fullscreenchange', left);
 
   function videoAt(root, x, y) {
     for (const el of root.elementsFromPoint(x, y)) {
@@ -36,9 +42,11 @@
     last = e.timeStamp;
     if (host && e.composedPath()[0] === host) { clearTimeout(hideTimer); return; }
     const v = videoAt(document, e.clientX, e.clientY);
-    if (!v) { hide(); return; }
+    if (!v) { left(); return; }
     const r = v.getBoundingClientRect();
-    if (r.width < 200 || r.height < 110) { hide(); return; }
+    if (r.width < 200 || r.height < 110) { left(); return; }
+    if (v !== over) entered(v);
+    if (away) return;
     if (!host) build();
     const parent = document.fullscreenElement && document.fullscreenElement !== v ? document.fullscreenElement : document.documentElement;
     if (host.parentNode !== parent) parent.appendChild(host);

@@ -203,6 +203,7 @@ const DEFAULTS = {
   mcpShow: 'front',       // front | split | back
   mcpAsk: 'risky',        // risky | always | never
   mcpPace: 600,
+  mcpHuman: true,         // the AI's mouse, scrolling and typing move smoothly
   // The AI that runs on this PC
   aiModel: null,          // { source, model }
   aiFiles: [],            // model files you added

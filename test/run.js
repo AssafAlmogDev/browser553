@@ -84,6 +84,17 @@ const server = http.createServer((q, r) => { const p = PAGES[q.url.split('?')[0]
   const c = await js(w.active.wc, '(()=>{const r=v.getBoundingClientRect();return [Math.round(r.left+r.width/2),Math.round(r.top+30)]})()');
   for (const type of ['mouseMove', 'mouseDown', 'mouseUp']) { w.active.wc.sendInputEvent({ type, x: c[0], y: c[1], button: 'left', clickCount: 1 }); await sleep(120); }
   ok('extension button pops the video out', await until(() => pipShown(w.active.wc), 3000)); await CMD.pip(w);
+  // The button gets out of the way after 5 seconds, also with the mouse resting on it.
+  await go(base + '/video?3'); await until(() => js(w.active.wc, 'v.readyState>2')); await sleep(500);
+  await js(w.active.wc, 'window.hits=0;v.addEventListener("click",()=>{hits++});0');
+  const mouse = async (x, y, click) => { for (const type of click ? ['mouseMove', 'mouseDown', 'mouseUp'] : ['mouseMove']) { w.active.wc.sendInputEvent({ type, x, y, button: 'left', clickCount: 1 }); await sleep(130); } };
+  const onButton = () => js(w.active.wc, `document.elementFromPoint(${c[0]},${c[1]})?.tagName`);
+  await mouse(300, 200); await mouse(304, 204); await mouse(...c); ok('the button is in front at first', (await onButton()) === 'BROWSER553-PIP', await onButton());
+  await sleep(3500); ok('it stays while you point at it', (await onButton()) === 'BROWSER553-PIP');
+  await sleep(1800); ok('it is gone after 5 seconds', (await onButton()) === 'VIDEO', await onButton()); await shot('pip-gone');
+  await mouse(c[0] + 3, c[1]); await mouse(...c, true); ok('a click then reaches what is behind it', (await js(w.active.wc, 'hits')) === 1 && !(await pipShown(w.active.wc)) && (await onButton()) === 'VIDEO');
+  const off = await js(w.active.wc, '(()=>{const r=v.getBoundingClientRect();return [Math.round(r.left+20),Math.round(r.bottom+25)]})()');
+  await mouse(...off); await mouse(300, 200); await mouse(304, 204); ok('it comes back when you leave the video and return', (await onButton()) === 'BROWSER553-PIP', JSON.stringify([off, await onButton()]));
   await go(base + '/frame'); await sleep(1200); const inner = () => w.active.wc.mainFrame.framesInSubtree[1];
   ok('PiP works inside another site’s frame', (await CMD.pip(w)) === 'opened' && await inner().executeJavaScript('!!document.pictureInPictureElement')); await CMD.pip(w);
   const vid = w.active; vid.wc.isCurrentlyAudible = () => true; /* tests run muted, and then Chromium reports silence */ w.addTab(); ok('auto pop-out when switching tabs', await until(() => vid.autoPipped)); w.activate(vid); ok('goes back when you return', await until(async () => !(await inner().executeJavaScript('!!document.pictureInPictureElement'))));
@@ -239,7 +250,7 @@ const server = http.createServer((q, r) => { const p = PAGES[q.url.split('?')[0]
   const kit = { w, ui, ctx, CMD, js, ok, until, sleep, shot, go, base, PAGES, saveSettings, tmp, toUrl };
   if (['window', 'sets', 'pages', 'files', 'ai', 'desk'].includes(part)) await require('./new')[part](kit);
 
-  if (['keys', 'stays', 'hands', 'seats'].includes(part)) await require('./latest')[part](kit);
+  if (['keys', 'stays', 'hands', 'seats', 'human'].includes(part)) await require('./latest')[part](kit);
   if (['groups', 'side', 'first', 'drag', 'fresh', 'detect'].includes(part)) await require('./side')[part](kit);
 
   if (process.env.PROBE) await require(process.env.PROBE)(kit);

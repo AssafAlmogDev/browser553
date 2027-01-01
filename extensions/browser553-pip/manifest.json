@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Browser553 PiP",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Pop any video out into a floating, borderless window you can move and resize.",
   "permissions": ["scripting", "activeTab", "storage"],
   "host_permissions": ["<all_urls>"],
