@@ -42,10 +42,12 @@ You know the routine: one website to convert a file, another to shrink a PDF, an
 Styling is easy: choose one of over 260 looks, or change colours, fonts, shapes, tabs, buttons, backgrounds and shortcuts yourself, and see it at once.
 
 ### 📂 It handles your files
-Put a file on the browser and it opens: PDFs, pictures, video, music, Word and Excel files, tables, code and archives. View it, change it, convert it, save it.
+Put a file on the browser and it opens: PDFs, pictures, video, music, Word and Excel files, tables, code and archives. View it, change it, convert it, save it. Each file gets a real editor: crop and adjust pictures, cut videos on a film strip, edit tables of any size, write code with line numbers. One press hides the tools and leaves only the file.
+
+<img src="docs/files.png" width="800" alt="A picture open in the built-in editor">
 
 ### 🪶 Light on your PC
-Tabs you don't look at stop drawing, tabs you forgot can go to sleep, and heavy parts load only when you use them.
+The window is there about a third of a second after you open it. Tabs you don't look at stop working and give memory back, tabs you forgot go to sleep, and heavy parts load only when you use them.
 
 ## Features
 
@@ -91,9 +93,9 @@ Blocks ads and trackers without an extension, and disguises your fingerprint. **
 <img src="docs/privacy.png" width="800" alt="The privacy settings">
 
 ### 🍪 A cookie button
-See, edit, add or delete the cookies of the site you're on. Keep them, delete them on closing, or never allow them.
+See what the cookies of a site are for, in plain words: signing in, your choices, shopping, counting visitors, ads. Delete ads and counting in one press and stay signed in. The real names are one tab away, to edit or add them. Keep cookies, delete them on closing, or never allow them.
 
-<img src="docs/cookies.png" width="800" alt="The cookie panel open over a page">
+<img src="docs/cookies.png" width="380" alt="The cookie panel open over a page">
 
 ### 🏷 Find the cheapest price
 Compare shops, find coupon codes and sales, and leave out any shop you don't like. The shops in this picture are made up.

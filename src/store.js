@@ -12,7 +12,7 @@ class JsonFile {
     this.path = file(name);
     this.data = defaults;
     try {
-      const saved = JSON.parse(fs.readFileSync(this.path, 'utf8'));
+      const text = fs.readFileSync(this.path, 'utf8'), saved = JSON.parse(text); this.was = text;
       this.data = Array.isArray(defaults) ? saved : { ...defaults, ...saved };
       for (const k of ['buttons', 'reader']) if (defaults[k]) this.data[k] = { ...defaults[k], ...this.data[k] };
     } catch (e) {
@@ -21,14 +21,21 @@ class JsonFile {
     }
   }
   save() {
-    if (!this.timer) this.timer = setTimeout(() => this.flush(), 400);
+    if (!this.timer) this.timer = setTimeout(() => this.write().catch(() => this.flush()), 400);
+  }
+  // Saving while you browse: the disk works in the background, and nothing is written when nothing changed.
+  async write() { this.busy = true; try { await this.put(); } finally { this.busy = false; } }
+  async put() {
+    this.timer = null; const text = JSON.stringify(this.data), turn = this.turn = (this.turn || 0) + 1; if (text === this.was) return;
+    const tmp = `${this.path}.${turn % 2}.tmp`; await fs.promises.writeFile(tmp, text); if (turn !== this.turn) return fs.promises.rm(tmp, { force: true });
+    fs.renameSync(tmp, this.path); this.was = text;
   }
   flush() {
     clearTimeout(this.timer);
-    this.timer = null;
-    const tmp = this.path + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(this.data));
-    fs.renameSync(tmp, this.path);
+    this.timer = null; this.turn = (this.turn || 0) + 1;
+    const tmp = this.path + '.tmp', text = JSON.stringify(this.data); if (text === this.was && fs.existsSync(this.path)) return;
+    fs.writeFileSync(tmp, text);
+    fs.renameSync(tmp, this.path); this.was = text;
   }
 }
 

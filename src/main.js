@@ -3,9 +3,8 @@ const fs = require('fs');
 const path = require('path');
 const { Notification, app, protocol, session, net, ipcMain, dialog, shell, clipboard, nativeTheme, BrowserWindow, Menu, desktopCapturer, systemPreferences, webContents } = require('electron');
 const { ElectronChromeExtensions } = require('electron-chrome-extensions');
-const { installChromeWebStore, uninstallExtension } = require('electron-chrome-web-store');
 const { JsonFile, History, Vault, DEFAULTS, SEARCH, file } = require('./store');
-const { Browser553Window, isInternal, isWeb } = require('./window');
+const { Browser553Window, earlyWindow, isInternal, isWeb } = require('./window');
 const { NAMES } = require('./groups');
 const { nightNow, nightCSS } = require('./night');
 const { pip } = require('./pip');
@@ -231,6 +230,8 @@ ctx.wireShortcuts = (wc, w) => wc.on('before-input-event', (e, k) => {
   const mods = (k.control ? 'ctrl+' : '') + (k.alt ? 'alt+' : '') + (k.shift && k.key !== '+' ? 'shift+' : ''), key = plainKey(k), fn = SHORTCUTS[mods + key];
   // Some sites have their own search on Ctrl+K.
   if (fn && mods + key === 'ctrl+k' && w.active && wc === w.active.wc && siteIn(w.active.url, settings().ownCtrlK)) return;
+  // An opened text file has its own find and replace.
+  if (fn && fn === SHORTCUTS['ctrl+f'] && w.active && wc === w.active.wc && /^browser553:\/\/view\//.test(w.active.url)) { e.preventDefault(); wc.executeJavaScript('!!globalThis.b553find&&(b553find(),true)').catch(() => false).then((own) => { if (!own) fn(w); }); return; }
   if (fn && w.active) { e.preventDefault(); fn(w); }
 });
 ctx.wirePopup = (win) => {
@@ -349,7 +350,7 @@ async function loadPipExtension() {
   // Extensions must live in a real folder, so copy it out of the packaged app.
   const dest = path.join(app.getPath('userData'), 'Browser553 PiP');
   fs.mkdirSync(dest, { recursive: true });
-  for (const f of fs.readdirSync(pipExtDir)) fs.writeFileSync(path.join(dest, f), fs.readFileSync(path.join(pipExtDir, f)));
+  for (const f of fs.readdirSync(pipExtDir)) { const now = fs.readFileSync(path.join(pipExtDir, f)), to = path.join(dest, f); let was; try { was = fs.readFileSync(to); } catch {} if (!was?.equals(now)) fs.writeFileSync(to, now); }
   ctx.pipExt = await ctx.session.extensions.loadExtension(dest);
   setPipButton();
 }
@@ -681,7 +682,7 @@ more(ctx, CMD, { toUrl, saveSettings, isWeb, isInternal, focusedNormal, focused,
 // Pages that show things from outside (files, articles, torrents, shops) may only use what they need. If one of them is ever tricked,
 // it still can't reach passwords, cookies, backups, extensions, the AI key or a waiting upload.
 const COMMON = ['settings', 'behind', 'newTab', 'go', 'reload', 'copy'], LIMITED = {
-  view: [...COMMON, 'copyPng', 'fileApp', 'fileInfo', 'fileMake', 'fileNew', 'filePaint', 'fileSave', 'fileShow', 'fileText', 'fileUnzip', 'fileUrl', 'fileZip', 'filesDropped', 'fileAdd', 'filesOpen', 'streamAsk', 'streamUse', 'streamReset', 'unsaved'],
+  view: [...COMMON, 'copyPng', 'open', 'fileApp', 'fileInfo', 'fileMake', 'fileNew', 'filePaint', 'fileSave', 'fileShow', 'fileText', 'fileUnzip', 'fileUrl', 'fileZip', 'filesDropped', 'fileAdd', 'filesOpen', 'streamAsk', 'streamUse', 'streamReset', 'unsaved'],
   reader: [...COMMON, 'article', 'docSave', 'reader', 'save'], torrent: [...COMMON, 'save', 'torrent', 'torrentAdd', 'torrentFile', 'torrentKeep', 'torrentPause', 'torrentRemove', 'torrentShow', 'torrentWatch', 'torrentsAll'],
   work: [], app: ['settings', 'copy', 'appInfo', 'appStart', 'appStop', 'appInput', 'appShow'], away: [...COMMON, 'awayHere', 'awayOpen', 'open', 'protected', 'save'], prices: [...COMMON, 'couponVote', 'coupons', 'open', 'priceAdd', 'priceCheck', 'priceCompare', 'priceDrop', 'priceTarget', 'prices', 'save'],
 }, MAYSAVE = { reader: /^reader$/, torrent: /^torrent/, away: /^protected/, prices: /^price/ };
@@ -689,6 +690,7 @@ ctx.mayCall = (url, cmd, args) => { const h = new URL(url).hostname, l = LIMITED
 ipcMain.handle('browser553', async (e, cmd, ...args) => {
   const f = e.senderFrame;
   if (!f || f.parent || !isInternal(f.url) || /^browser553:\/\/(file|icon|sketch)\//.test(f.url)) throw new Error('Not allowed');
+  if (ctx.early?.id === e.sender.id) await ctx.early.waiting; // its window is still getting ready
   const w = winOf(e.sender);
   if (!w) return; if (!Object.hasOwn(CMD, cmd)) return logError(new Error(`${f.url.slice(0, 60)} asked for “${String(cmd).slice(0, 40)}”, which doesn’t exist`));
   if (!ctx.mayCall(f.url, cmd, args)) throw new Error('This page isn’t allowed to do that.');
@@ -726,14 +728,16 @@ function migrate() {
   ctx.sessionFile.data = fix(ctx.sessionFile.data); ctx.settings.save();
 }
 async function start() {
-  ctx.settings = new JsonFile('settings.json', DEFAULTS); { const d = ctx.settings.data; if (d.updateTell === false) d.updateMode = 'off'; delete d.updateTell; if (d.priceFrom === 'il') d.priceFrom = 'IL'; if (d.priceHeb) d.priceLang = 'he'; delete d.priceHeb; } // older versions knew only Israel and Hebrew
+  Menu.setApplicationMenu(null); ctx.settings = new JsonFile('settings.json', DEFAULTS); { const d = ctx.settings.data; if (d.updateTell === false) d.updateMode = 'off'; delete d.updateTell; if (d.priceFrom === 'il') d.priceFrom = 'IL'; if (d.priceHeb) d.priceLang = 'he'; delete d.priceHeb; } // older versions knew only Israel and Hebrew
   if (!ctx.settings.data.asksWhere) { ctx.settings.data.asksWhere = true; ctx.settings.data.downloadAsk = true; ctx.settings.save(); }
+  protocol.handle('browser553', serveUI(() => ctx.session, false));
+  ctx.sessionFile = new JsonFile('session.json', { windows: [] });
+  { const s = ctx.settings.data, l = ctx.sessionFile.data.windows || [], back = s.startup === 'restore' && s.restore && l.length, hid = process.argv.includes('--background') && !!s.background; if (!hid) ctx.early = earlyWindow(ctx, back ? l[0].bounds : undefined); }
   ctx.bookmarks = new JsonFile('bookmarks.json', []);
   ctx.permissions = new JsonFile('permissions.json', {});
   ctx.extSeen = new JsonFile('extensions.json', {});
   ctx.updates = new JsonFile('updates.json', {});
   ctx.neverSave = new JsonFile('never-save.json', {});
-  ctx.sessionFile = new JsonFile('session.json', { windows: [] });
   ctx.prices = new JsonFile('prices.json', []); ctx.permTimes = new JsonFile('permission-times.json', {});
   migrate();
   ctx.history = new History();
@@ -741,8 +745,6 @@ async function start() {
   ctx.planner = new Planner(ctx, new JsonFile('planner.json', structuredClone(EMPTY)));
   ctx.vault = new Vault();
   ctx.docs = new Docs(ctx); ctx.icons = new Icons(ctx); ctx.downloads.open(); globalThis.B553_ALLDAY = settings().calAllDay; readKeys();
-  Menu.setApplicationMenu(null);
-  protocol.handle('browser553', serveUI(() => ctx.session, false));
   ctx.session = session.fromPartition(PARTITION);
   ctx.tor = new Tor(ctx);
   shieldKit = privacy(ctx);
@@ -781,12 +783,13 @@ ctx.plainOnly = (...a) => shieldKit.plainOnly(...a);
   urls.forEach((url) => focused().addTab({ url }));
 
   ctx.priceTool = new Prices(ctx); ctx.mcp = new Mcp(ctx); ctx.mcp.apply(); ctx.mcp.restore(); require('./agent')(ctx, CMD, { saveSettings }); system.tray(ctx); ctx.autoBackup(); require('./updater')(ctx, CMD, { broadcast, root: buildInfo?.root }); if (settings().aiSideOpen) for (const w of ctx.windows) if (!w.isPrivate) w.aiSide(true, true);
-  // Everything below can wait until the window is on screen.
+  // Everything below can wait until your first page is there. A website does not wait: the ad blocker comes first then.
+  await Promise.race([new Promise((r) => setTimeout(r, 1500)), Promise.all([...ctx.windows].map((w) => w.active?.wc).filter((wc) => wc && isInternal(wc.getURL() || HOME) && wc.isLoading()).map((wc) => new Promise((r) => { wc.once('did-finish-load', r); wc.once('destroyed', r); wc.once('did-start-navigation', (_e, u) => { if (isWeb(u)) r(); }); })))]);
   await loadPipExtension().catch((e) => console.error('PiP extension:', e.message));
   shieldKit.load();
   if (settings().ip === 'tor') ctx.tor.start().catch(() => {});
   for (const d of settings().devExts) await ctx.session.extensions.loadExtension(d, { allowFileAccess: true }).catch((e) => console.error('Extension', d, e.message));
-  installChromeWebStore({
+  require('electron-chrome-web-store').installChromeWebStore({
     session: ctx.session,
     beforeInstall: async (d) => {
       const r = await dialog.showMessageBox((focused() || {}).win, { type: 'question', message: `Add “${d.localizedName}” to Browser553?`, detail: 'Extensions can read and change the pages you visit. Only add ones you trust.', buttons: ['Add', 'Cancel'], defaultId: 0, cancelId: 1 });
@@ -796,7 +799,7 @@ ctx.plainOnly = (...a) => shieldKit.plainOnly(...a);
   setTimeout(async () => { const u = await checkUpdate(); const w = focusedNormal(); if (u.newer && u.can && w && await w.ask(`Security update ready (${u.latest}). It takes a few minutes and reopens Browser553.`, ['Update now', 'Later'], { key: 'update' }) === 'Update now') runUpdate(); }, process.env.BROWSER553_DATA ? 1e9 : 60000);
 
   setInterval(() => {
-    const min = settings().sleepMinutes, now = JSON.stringify([settings().night, nightNow(settings().night)]);
+    const set = settings().sleepMinutes, tight = set > 5 && require('os').freemem() / require('os').totalmem() < .1, min = tight ? 5 : set, now = JSON.stringify([settings().night, nightNow(settings().night)]);
     if (now !== ctx.lastNight) applyLook(); // scheduled night mode turned on or off
     if (min) for (const w of ctx.windows) for (const t of w.tabs) if (t.view && t !== w.active && !t.pinned && Date.now() - t.lastActive > min * 60000) t.sleep();
   }, 30000);
@@ -824,6 +827,6 @@ app.on('before-quit', (e) => {
 });
 app.on('window-all-closed', () => app.quit());
 ctx.logError = logError;
-app.on('will-quit', () => { ctx.uploadClean?.(); for (const f of [ctx.settings, ctx.bookmarks, ctx.permissions, ctx.neverSave, ctx.extSeen, ctx.updates, ctx.prices, ctx.permTimes, ctx.downloads.store, ctx.planner && ctx.planner.store]) if (f && f.timer) f.flush(); if (ctx.history) ctx.history.db.close(); });
+app.on('will-quit', () => { ctx.uploadClean?.(); for (const f of [ctx.settings, ctx.bookmarks, ctx.permissions, ctx.neverSave, ctx.extSeen, ctx.updates, ctx.prices, ctx.permTimes, ctx.downloads.store, ctx.planner && ctx.planner.store]) if (f && (f.timer || f.busy)) f.flush(); if (ctx.history) ctx.history.db.close(); });
 
 module.exports = { ctx, CMD, saveSettings, toUrl };

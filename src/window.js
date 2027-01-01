@@ -206,7 +206,7 @@ class Tab {
     // Sites allowed to notify you (chat, mail) must keep running.
     let origin; try { origin = new URL(this.url).origin; } catch { return false; }
     if (ctx.permissions.data[origin + ' notifications'] || await isOpen(wc) || this.win.shown(this) || this.wc !== wc) return false;
-    try { if (!wc.debugger.isAttached()) wc.debugger.attach('1.3'); await wc.debugger.sendCommand('Page.setWebLifecycleState', { state: 'frozen' }); this.frozen = true; } catch { return false; }
+    try { if (!wc.debugger.isAttached()) wc.debugger.attach('1.3'); await wc.debugger.sendCommand('HeapProfiler.collectGarbage').catch(() => {}); /* gives back about a sixth of its memory */ if (this.win.shown(this) || this.wc !== wc) { if (!wc.isDestroyed() && !wc.b553up) wc.debugger.detach(); return false; } await wc.debugger.sendCommand('Page.setWebLifecycleState', { state: 'frozen' }); this.frozen = true; } catch { return false; }
     if (this.win.shown(this)) await this.thaw();
     return true;
   }
@@ -308,6 +308,19 @@ const QUIET = new Set(['suggest', 'zoom', 'tabcard', 'ring']);
 // Stays open while you fetch a file from another window or from the clipboard history.
 const STAY = new Set(['upload', 'share', 'update', 'detect', 'shot']);
 
+// The bare window. At the start it is made first and fills itself in while the rest of the browser gets ready.
+const shell = (ctx, bounds, bar) => new BrowserWindow({
+  width: 1280, height: 820, ...bounds, minWidth: 520, minHeight: 380, show: false,
+  title: 'Browser553', icon: ctx.icon,
+  titleBarStyle: 'hidden', titleBarOverlay: bar,
+  backgroundColor: Themes.find(ctx.settings.data).bg,
+  webPreferences: { preload: path.join(__dirname, 'preload-ui.js'), sandbox: false, contextIsolation: true },
+});
+const earlyWindow = (ctx, bounds) => {
+  const o = { win: shell(ctx, bounds, Browser553Window.prototype.overlayColors.call({ ctx })), ready: true }; o.waiting = new Promise((r) => { o.claimed = r; });
+  o.id = o.win.webContents.id; o.win.show(); o.win.loadURL('browser553://ui/index.html'); return o; // shown at once, in your theme's colour
+};
+
 class Browser553Window {
   constructor(ctx, { isPrivate = false, tor = false, bounds, show = true } = {}) {
     this.ctx = ctx;
@@ -320,19 +333,14 @@ class Browser553Window {
     this.bars = [];
     this.slot = { x: 8, y: 90, width: 1000, height: 600 };
     this.panes = null; // split screen: { tabs, mode, a: sizes along the main direction, b: sizes across }
-    this.win = new BrowserWindow({
-      width: 1280, height: 820, ...bounds, minWidth: 520, minHeight: 380, show: false,
-      title: 'Browser553', icon: ctx.icon,
-      titleBarStyle: 'hidden', titleBarOverlay: this.overlayColors(),
-      backgroundColor: Themes.find(ctx.settings.data).bg,
-      webPreferences: { preload: path.join(__dirname, 'preload-ui.js'), sandbox: false, contextIsolation: true },
-    });
+    const early = isPrivate || tor ? null : ctx.early; if (early) ctx.early = null;
+    this.win = early ? early.win : shell(ctx, bounds, this.overlayColors());
     ctx.windows.add(this);
-    if (show) this.win.once('ready-to-show', () => this.win.show());
+    if (show) { const appear = () => { if (!this.win.isDestroyed()) this.win.show(); }; if (early?.ready) appear(); else this.win.once('ready-to-show', appear); }
     ctx.wireShortcuts(this.win.webContents, this);
-    this.win.webContents.on('will-navigate', (e) => e.preventDefault());
+    early?.claimed(); this.win.webContents.on('will-navigate', (e) => e.preventDefault());
     this.win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    this.win.loadURL('browser553://ui/index.html' + (tor ? '?tor' : isPrivate ? '?private' : ''));
+    if (!early) this.win.loadURL('browser553://ui/index.html' + (tor ? '?tor' : isPrivate ? '?private' : ''));
     this.win.on('resize', () => { if (this.overlayKind !== 'ring' && !STAY.has(this.overlayKind)) this.hideOverlay(); this.layout(); });
     this.win.on('move', () => { if (this.overlayKind !== 'ring' && !STAY.has(this.overlayKind)) this.hideOverlay(); });
     this.win.on('leave-full-screen', () => { this.userFull = false; this.full(false); if (this.fullscreenTab) this.fullscreenTab.wc?.mainFrame.executeJavaScript('document.exitFullscreen()').catch(() => {}); });
@@ -596,4 +604,4 @@ class Browser553Window {
   dropBars(tab) { for (const b of this.bars.filter((x) => x.tab === tab && !x.sticky)) this.answer(b.id, null); }
 }
 Object.assign(Browser553Window.prototype, require('./groups').parts);
-module.exports = { Browser553Window, isInternal, isWeb };
+module.exports = { earlyWindow, Browser553Window, isInternal, isWeb };

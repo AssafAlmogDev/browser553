@@ -7,7 +7,7 @@ const http = require('http');
 const crypto = require('crypto');
 const { app } = require('electron');
 const { DatabaseSync } = require('node:sqlite');
-const { installExtension } = require('electron-chrome-web-store');
+const installExtension = (...a) => require('electron-chrome-web-store').installExtension(...a);
 
 const SITE_DATA = ['Local Storage', 'IndexedDB', 'Local Extension Settings', 'Sync Extension Settings'];
 const LOCAL = () => process.env.BROWSER553_FAKE_HOME || process.env.LOCALAPPDATA || '', ROAMING = () => process.env.BROWSER553_FAKE_HOME || process.env.APPDATA || '';

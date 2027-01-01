@@ -1,7 +1,7 @@
 'use strict';
 // Everything added in version 2: commands for the interface, the right-click menu, and saving pages and pictures in any format.
 const fs = require('fs'), path = require('path'), os = require('os'), { fileURLToPath } = require('url'), { randomUUID } = require('crypto');
-const { app, screen, dialog, shell, clipboard, Menu, safeStorage, ClipboardItem, nativeImage } = require('electron'), { uninstallExtension } = require('electron-chrome-web-store');
+const { app, screen, dialog, shell, clipboard, Menu, safeStorage, ClipboardItem, nativeImage } = require('electron'), uninstallExtension = (...a) => require('electron-chrome-web-store').uninstallExtension(...a);
 const protect = require('./protect'), stats = require('./stats'), backup = require('./backup'), system = require('./system'), { pip } = require('./pip'), { kindOf, extOf, ffmpeg, untar, freeName, TO, RISKY } = require('./files');
 const READABILITY = path.join(__dirname, 'readability.txt'); let readability;
 
