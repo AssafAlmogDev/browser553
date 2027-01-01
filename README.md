@@ -118,7 +118,7 @@ Paint that tidies your shapes, documents, notebook, checklists, calendar, calcul
 <img src="docs/tools.png" width="800" alt="The tools menu">
 
 ### ⌨ Everything from the keyboard
-Press `Ctrl+K` and type what you want. Shortcuts work on Hebrew and other keyboard layouts too.
+Press `Ctrl+K` and type what you want. Shortcuts work on every keyboard layout.
 
 <img src="docs/palette.png" width="800" alt="The command palette">
 

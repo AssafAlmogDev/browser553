@@ -1,7 +1,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const { Notification, app, protocol, session, net, ipcMain, dialog, shell, clipboard, nativeTheme, BrowserWindow, Menu, desktopCapturer, systemPreferences, webContents } = require('electron');
+const { nativeImage, Notification, app, protocol, session, net, ipcMain, dialog, shell, clipboard, nativeTheme, BrowserWindow, Menu, desktopCapturer, systemPreferences, webContents } = require('electron');
 const { ElectronChromeExtensions } = require('electron-chrome-extensions');
 const { JsonFile, History, Vault, DEFAULTS, SEARCH, file } = require('./store');
 const { Browser553Window, earlyWindow, isInternal, isWeb } = require('./window');
@@ -282,7 +282,7 @@ const CHECK = {
   siteLook: (v) => ['off', 'colours', 'pattern'].includes(v), siteLookOff: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string'), darkSites: (v) => ['theme', 'light', 'dark'].includes(v), search: (v) => Object.hasOwn(SEARCH, v) || settings().engines.some((e) => e.id === v), engines: (v) => Array.isArray(v) && v.every((e) => e.id && e.name && /^https?:\/\/\S+/.test(e.url)),
   sites: (v) => Array.isArray(v) && v.every((x) => { try { return /^(https?|browser553):/.test(x.url) && !!new URL(x.url) && /^[\w./-]*$/.test(x.alias); } catch { return false; } }),
   sleepMinutes: (v) => [0, 1, 5, 15, 30, 60].includes(v), adblock: (v) => ['off', 'standard', 'strong'].includes(v), dns: (v) => Object.hasOwn(DNS, v), ip: (v) => ['direct', 'tor', 'proxy'].includes(v), proxy: (v) => v === '' || /^(socks5|socks4|https?):\/\/[\w.-]+:\d+$/i.test(v),
-  httpTrusted: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string'), streamLogins: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string'), adLists: (v) => Array.isArray(v) && v.every((u) => /^https:\/\//.test(u)), historyDays: (v) => [-1, 0, 1, 7, 30, 90, 365].includes(v), parts: (v) => v >= 1 && v <= 16, torrentUpload: (v) => v >= 1 && v <= 100000,
+  certTrusted: (v) => !!v && typeof v === 'object' && !Array.isArray(v) && Object.values(v).every((x) => typeof x === 'string'), httpTrusted: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string'), streamLogins: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string'), adLists: (v) => Array.isArray(v) && v.every((u) => /^https:\/\//.test(u)), historyDays: (v) => [-1, 0, 1, 7, 30, 90, 365].includes(v), parts: (v) => v >= 1 && v <= 16, torrentUpload: (v) => v >= 1 && v <= 100000,
   aiSideWidth: (v) => v >= 300 && v <= 900, trTo: (v) => v === 'auto' || /^[a-z]{2,3}(-(CN|TW))?$/.test(v), trAuto: (v) => ['off', 'ask', 'always'].includes(v), trSites: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string'), trKnow: (v) => Array.isArray(v) && v.every((x) => /^[a-z]{2,3}(-(CN|TW))?$/.test(x)), ntRandom: (v) => ['off', 'patterns', 'all'].includes(v),
   night: (v) => v && typeof v === 'object', adblockOff: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string'), adAllow: (v) => Array.isArray(v) && v.every((x) => typeof x.site === 'string' && typeof x.host === 'string'), shortcuts: (v) => v === null || Array.isArray(v),
   buttons: (v) => v && Object.values(v).every((x) => typeof x === 'boolean'), uiSize: (v) => v >= 80 && v <= 150, tabWidth: (v) => v >= 60 && v <= 400, sideWidth: (v) => v >= 140 && v <= 420, tabClose: (v) => ['hover', 'always', 'never'].includes(v), tabPlace: (v) => ['end', 'next'].includes(v), tabDouble: (v) => ['new', 'max', 'reopen', 'none'].includes(v), lastTab: (v) => ['close', 'newtab'].includes(v),
@@ -368,6 +368,15 @@ async function setPipButton() {
 const ASK = { camera: 'use your camera', microphone: 'use your microphone', media: 'use your camera or microphone', geolocation: 'know your location', notifications: 'send notifications', 'clipboard-read': 'read your clipboard', midi: 'use MIDI devices', 'window-management': 'manage windows', 'idle-detection': 'know when you are away', openExternal: 'open another app', fileSystem: 'edit files you choose' };
 const FREE = new Set(['fullscreen', 'pointerLock', 'clipboard-sanitized-write', 'keyboardLock', 'mediaKeySystem', 'storage-access', 'top-level-storage-access', 'speaker-selection']);
 const originOf = (u) => { try { return new URL(u).origin; } catch { return ''; } };
+// An extension's own picture, read from its files. Not its crx: address: in tabs that would tell websites which extensions you have.
+const extIcons = new Map();
+function extIcon(x) {
+  const key = x.id + x.version; if (extIcons.has(key)) return extIcons.get(key);
+  const a = (x.manifest.action || x.manifest.browser_action || {}).default_icon, all = { ...(typeof a === 'string' ? { 16: a } : a), ...x.manifest.icons }, sizes = Object.keys(all).map(Number).sort((p, q) => p - q), size = sizes.find((n) => n >= 32) || sizes.at(-1); let out = null;
+  if (size) { const f = path.join(x.path, all[size]), img = f.startsWith(path.resolve(x.path) + path.sep) ? nativeImage.createFromPath(f) : null; if (img && !img.isEmpty()) out = img.resize({ width: 32, height: 32, quality: 'best' }).toDataURL(); }
+  extIcons.set(key, out); return out;
+}
+const offIcon = (seen, id) => { try { return extIcon({ id, version: seen.version, path: seen.path, manifest: JSON.parse(fs.readFileSync(path.join(seen.path, 'manifest.json'), 'utf8').replace(/^\uFEFF/, '')) }); } catch { return null; } };
 function setupSession(s, isPrivate) {
   s.protocol.handle('browser553', serveUI(() => s, isPrivate));
   const memory = isPrivate ? {} : ctx.permissions.data;
@@ -519,7 +528,7 @@ const CMD = {
     const perm = (label, p) => ({ label, type: 'checkbox', enabled: !w.active.hush, checked: mem[u.origin + ' ' + p] === true, click: (m) => { mem[u.origin + ' ' + p] = m.checked; ctx.permissions.save(); t.wc.reload(); } });
     const toggle = (label, key, enabled) => { const l = settings()[key], no = l.includes(u.hostname); return { label, type: 'checkbox', enabled, checked: enabled && !no, click: () => { saveSettings({ [key]: no ? l.filter((h) => h !== u.hostname) : [...l, u.hostname] }); t.wc.reload(); } }; };
     Menu.buildFromTemplate([
-      { label: u.protocol === 'https:' ? `${u.hostname} — secure connection` : `${u.hostname} — not secure`, enabled: false }, { type: 'separator' },
+      { label: u.protocol === 'https:' && !ctx.certPassed(u.href) ? `${u.hostname} — secure connection` : `${u.hostname} — not secure`, enabled: false }, { type: 'separator' },
       { label: `Block ads and trackers here${t.blocked ? ` (${t.blocked} blocked)` : ''}`, type: 'checkbox', enabled: settings().adblock !== 'off', checked: settings().adblock !== 'off' && !ctx.adRule(u.href), click: () => CMD.adSite(w, !!ctx.adRule(u.href)) },
       settings().siteLook !== 'off' && { label: 'Use my style here', type: 'checkbox', checked: !settings().siteLookOff.includes(u.hostname), click: () => { const l = settings().siteLookOff; saveSettings({ siteLookOff: l.includes(u.hostname) ? l.filter((h) => h !== u.hostname) : [...l, u.hostname] }); } },
       toggle('Hide my fingerprint here', 'fingerprintOff', settings().fingerprint), toggle('Block other companies’ cookies here', 'cookies3pOn', settings().block3p),
@@ -565,9 +574,9 @@ const CMD = {
   },
   passwordRemove: (w, id) => { ctx.vault.remove(id); w.changed(); },
   extensions: () => {
-    const on = ctx.session.extensions.getAllExtensions().map((x) => { const m = x.manifest, o = m.options_page || (m.options_ui && m.options_ui.page) || null; ctx.extSeen.data[x.id] = { name: x.name, version: x.version, path: x.path, action: !!(m.action || m.browser_action) }; return { id: x.id, name: x.name, version: x.version, on: true, action: !!(m.action || m.browser_action), builtin: !!ctx.pipExt && x.id === ctx.pipExt.id, options: o, shown: !settings().hiddenExts.includes(x.id), icon: `crx://extension-icon/${x.id}/32/2?partition=${encodeURIComponent(PARTITION)}`, permissions: [...(m.permissions || []), ...(m.host_permissions || [])].filter((p) => typeof p === 'string') }; });
+    const on = ctx.session.extensions.getAllExtensions().map((x) => { const m = x.manifest, o = m.options_page || (m.options_ui && m.options_ui.page) || null; ctx.extSeen.data[x.id] = { name: x.name, version: x.version, path: x.path, action: !!(m.action || m.browser_action) }; return { id: x.id, name: x.name, version: x.version, on: true, action: !!(m.action || m.browser_action), builtin: !!ctx.pipExt && x.id === ctx.pipExt.id, options: o, shown: !settings().hiddenExts.includes(x.id), icon: extIcon(x), permissions: [...(m.permissions || []), ...(m.host_permissions || [])].filter((p) => typeof p === 'string') }; });
     ctx.extSeen.save();
-    return [...on, ...settings().offExts.filter((id) => ctx.extSeen.data[id] && !on.some((x) => x.id === id)).map((id) => ({ id, ...ctx.extSeen.data[id], on: false, shown: false, permissions: [] }))];
+    return [...on, ...settings().offExts.filter((id) => ctx.extSeen.data[id] && !on.some((x) => x.id === id)).map((id) => ({ id, ...ctx.extSeen.data[id], icon: offIcon(ctx.extSeen.data[id], id), on: false, shown: false, permissions: [] }))];
   },
   extensionShow: (_w, id, on) => { saveSettings({ hiddenExts: on ? settings().hiddenExts.filter((x) => x !== id) : [...new Set([...settings().hiddenExts, id])] }); },
   extensionOn: async (_w, id, on) => {
@@ -634,6 +643,11 @@ const CMD = {
   torrentShow: (_w, hash, i) => { const f = ctx.torrents.jobs.get(hash)?.files[i]; const p = f && path.resolve(ctx.torrents.dir, f.path); if (p && p.startsWith(path.resolve(ctx.torrents.dir)) && fs.existsSync(p)) shell.showItemInFolder(p); else shell.openPath(ctx.torrents.dir); },
   // --- tor, updates, planner, insecure pages ---
   tor: () => ctx.tor.info(), torStart: () => ctx.tor.start().then(() => ctx.tor.info(), () => ctx.tor.info()), torStop: () => ctx.tor.stop(), torWindow: (_w, url) => { if (ctx.tor.state === 'on') ctx.newWindow({ tor: true, urls: [isWeb(url) ? url : HOME] }); },
+  // Open a site whose certificate is wrong. Only from the warning itself, and only for the certificate that was shown there.
+  certOpen: (w, url, always) => {
+    const t = w.active, h = new URL(url).hostname, bad = ctx.badCerts.get(h); if (!bad || bad.revoked || !t.url.startsWith('browser553://error/') || new URL(t.url).searchParams.get('url') !== url) return false;
+    ctx.certOnce.set(h, bad.print); if (always === true && !w.isPrivate) saveSettings({ certTrusted: { ...settings().certTrusted, [h]: bad.print } }); t.wc.loadURL(url).catch(() => {}); return true;
+  },
   insecure: (w, url, always) => { const h = new URL(url).hostname; shieldKit.httpAllowed.add(h); if (always === true && !settings().httpTrusted.includes(h)) saveSettings({ httpTrusted: [...settings().httpTrusted, h] }); w.active.wc.loadURL(url.replace(/^https:/, 'http:')).catch(() => {}); },
   update: () => checkUpdate(true), updateRun: () => runUpdate(),
   planner: () => ctx.planner.view(), plan: (_w, what, a) => ctx.planner.do(String(what), a || {}),
@@ -735,6 +749,7 @@ async function start() {
   Menu.setApplicationMenu(null); ctx.settings = new JsonFile('settings.json', DEFAULTS); { const d = ctx.settings.data; if (d.updateTell === false) d.updateMode = 'off'; delete d.updateTell; if (d.priceFrom === 'il') d.priceFrom = 'IL'; if (d.priceHeb) d.priceLang = 'he'; delete d.priceHeb; } // older versions knew only Israel and Hebrew
   if (!ctx.settings.data.asksWhere) { ctx.settings.data.asksWhere = true; ctx.settings.data.downloadAsk = true; ctx.settings.save(); }
   protocol.handle('browser553', serveUI(() => ctx.session, false));
+  ElectronChromeExtensions.handleCRXProtocol(session.defaultSession); // before the first window: a page only knows the addresses that existed when it opened, and extensions' pictures have their own
   ctx.sessionFile = new JsonFile('session.json', { windows: [] });
   { const s = ctx.settings.data, l = ctx.sessionFile.data.windows || [], back = s.startup === 'restore' && s.restore && l.length, hid = process.argv.includes('--background') && !!s.background; if (!hid) ctx.early = earlyWindow(ctx, back ? l[0].bounds : undefined); }
   ctx.bookmarks = new JsonFile('bookmarks.json', []);
@@ -757,7 +772,6 @@ ctx.plainOnly = (...a) => shieldKit.plainOnly(...a);
   setupSession(ctx.session, false);
   await ctx.tidyCookies().catch(() => {}); await require('./backup').finish(ctx, importer).catch(logError); await ctx.bringSession().catch(logError);
   await ctx.applyNetwork(); // before the first page, so nothing slips out
-  ElectronChromeExtensions.handleCRXProtocol(session.defaultSession);
   const s = settings(), old = ctx.sessionFile.data.windows || [];
   nativeTheme.themeSource = s.darkSites === 'theme' ? (Themes.isDark(Themes.find(s)) ? 'dark' : 'light') : s.darkSites;
   setInterval(() => ctx.trimHistory(), 3600e3);
@@ -808,6 +822,14 @@ ctx.plainOnly = (...a) => shieldKit.plainOnly(...a);
     if (min) for (const w of ctx.windows) for (const t of w.tabs) if (t.view && t !== w.active && !t.pinned && Date.now() - t.lastActive > min * 60000) t.sleep();
   }, 30000);
 }
+ctx.badCerts = new Map(); ctx.certOnce = new Map();
+// True while a site is open only because you said so.
+ctx.certPassed = (url) => { try { const h = new URL(url).hostname, b = ctx.badCerts.get(h); return /^https:/.test(url) && !!b && (ctx.certOnce.get(h) === b.print || settings().certTrusted[h] === b.print); } catch { return false; } };
+app.on('certificate-error', (e, _wc, url, error, cert, done) => {
+  let h; try { h = new URL(url).hostname; } catch { return; }
+  const bad = { print: cert.fingerprint, ends: cert.validExpiry * 1000, starts: cert.validStart * 1000, revoked: /REVOKED|PINNED/.test(error) }; ctx.badCerts.set(h, bad);
+  if (!bad.revoked && (ctx.certOnce.get(h) === bad.print || (ctx.settings && settings().certTrusted[h] === bad.print))) { e.preventDefault(); done(true); }
+});
 app.on('second-instance', (_e, argv) => {
   const w = focused(), urls = system.fromArgs(ctx, argv.slice(1));
   if (!w) return; if (!w.win.isVisible()) w.win.show();

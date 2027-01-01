@@ -123,7 +123,8 @@ class Tab {
       const onion = /^https?:\/\/[^/]+\.onion([/:?#]|$)/i.test(url);
       if ((onion || win.tor || ctx.settings.data.ip === 'tor') && ctx.tor.state !== 'on') return void wc.loadURL('browser553://tor/?' + new URLSearchParams({ url })).catch(() => {});
       const plain = ctx.plainOnly?.(wc.id, url, code); if (plain) return void wc.loadURL('browser553://error/?' + new URLSearchParams({ url: plain, code: 'http' })).catch(() => {});
-      wc.loadURL('browser553://error/?' + new URLSearchParams({ url, desc, code })).catch(() => {});
+      const bad = code <= -200 && code > -300 && ctx.badCerts.get(new URL(url).hostname);
+      wc.loadURL('browser553://error/?' + new URLSearchParams({ url, desc, code, ...(bad && !bad.revoked ? { ends: bad.ends, starts: bad.starts } : {}) })).catch(() => {});
     });
     const id0 = wc.id;
     // A frozen page can't answer, so the browser offers a way out.
@@ -371,7 +372,7 @@ class Browser553Window {
       panes: this.panesShown() ? { mode: this.panes.mode, list: this.paneRects().map((r, i) => ({ id: this.panes.tabs[i].id, ...r })), a: this.panes.a, b: this.panes.b } : null,
       tabs: this.tabs.map((t) => ({ page: isInternal(t.url) ? new URL(t.url).host : null, split: !!this.panes && this.panes.tabs.includes(t), id: t.id, host: t.url && !isInternal(t.url) ? (URL.canParse(t.url) ? new URL(t.url).hostname : '') : '', waiting: t.loading && !!t.waiting, title: t.title || t.shownUrl || (t.priv ? 'Private tab' : 'New tab'), priv: t.priv, g: t.group || 0, icon: t.icon, ai: !this.isPrivate && this.ctx.mcp?.live?.tab === t, loading: t.loading, pinned: t.pinned, asleep: t.asleep,
         audible: !!t.wc && t.wc.isCurrentlyAudible(), muted: !!t.wc && t.wc.isAudioMuted() })),
-      ai: this.isPrivate ? null : this.ctx.mcp?.view(this) || null, active: a && a.id, url: a ? a.shownUrl : '', loading: !!a && a.loading, noads: this.ctx.settings.data.adblock === 'off' || this.ctx.adPause > Date.now() || (!!a && !isInternal(a.url) && !!this.ctx.adRule?.(a.shownUrl)), waiting: !!a && a.loading && !!a.waiting, internal: !a || isInternal(a.url),
+      ai: this.isPrivate ? null : this.ctx.mcp?.view(this) || null, active: a && a.id, url: a ? a.shownUrl : '', unsure: !!a && this.ctx.certPassed(a.shownUrl), loading: !!a && a.loading, noads: this.ctx.settings.data.adblock === 'off' || this.ctx.adPause > Date.now() || (!!a && !isInternal(a.url) && !!this.ctx.adRule?.(a.shownUrl)), waiting: !!a && a.loading && !!a.waiting, internal: !a || isInternal(a.url),
       back: !!h && h.canGoBack(), forward: !!h && h.canGoForward(),
       zoom: wc ? Math.round(wc.getZoomFactor() * 100) : 100, site: a ? (({ name, alias, url, scope, show } = {}) => (name ? { name, alias, url, scope: scope || 'site', show: show !== false, origin: new URL(url).origin } : null))(this.ctx.siteFor(a.shownUrl) || undefined) : null, sound: [...this.ctx.windows].some((w) => w.tabs.some((t) => t.wc && t.wc.isCurrentlyAudible())),
       marked: !!a && this.ctx.bookmarks.data.some((b) => b.url === a.url),

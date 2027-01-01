@@ -83,6 +83,7 @@ const DEFAULTS = {
   gpc: true,
   httpsOnly: true,
   httpWarn: true,         // warn before a page without encryption
+  certTrusted: {},        // sites you open although their certificate is wrong: host → the exact certificate you agreed to
   httpTrusted: [],        // sites where you turned that warning off
   dns: 'cloudflare',
   ip: 'direct',           // direct | tor | proxy

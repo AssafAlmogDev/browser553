@@ -10,7 +10,7 @@ const LIST = {
   deno: { name: 'Deno', say: 'yt-dlp needs it for YouTube', site: 'https://github.com/denoland/deno', url: 'https://github.com/denoland/deno/releases/download/v2.9.10/deno-x86_64-pc-windows-msvc.zip', size: 44231544, hash: 'a450f28de01bcad49005eb4a1963883e871c19a0a1f642292882e5d079f3482d', exe: 'deno.exe' },
   whisper: { name: 'whisper.cpp', say: 'Turns speech into text on this PC', site: 'https://github.com/ggml-org/whisper.cpp', url: 'https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip', size: 9168428, hash: 'ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b', exe: 'whisper-cli.exe' },
   base: model('base-q5_1', 'Whisper Base', 'Quick. Good for clear speech', 59707625, '422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898'),
-  small: model('small-q5_1', 'Whisper Small', 'Better with accents, noise and languages such as Hebrew. About 3 times slower', 190085487, 'ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb'),
+  small: model('small-q5_1', 'Whisper Small', 'Better with accents, noise and less common languages. About 3 times slower', 190085487, 'ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb'),
   turbo: model('large-v3-turbo-q5_0', 'Whisper Large Turbo', 'The best result. Slow without a fast PC', 574041195, '394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2'),
 };
 const TAR = path.join(process.env.SystemRoot || 'C:/Windows', 'System32/tar.exe');

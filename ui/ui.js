@@ -67,7 +67,7 @@ function draw(s) {
   $('#back').disabled = !s.back; $('#fwd').disabled = !s.forward;
   const r = $('#reload'), k = s.loading ? 'stop' : 'reload';
   if (r.dataset.k !== k) { r.dataset.k = k; r.replaceChildren(icon(k)); r.title = s.loading ? 'Stop' : 'Reload (Ctrl+R)'; }
-  const web = /^https?:/.test(s.url), si = $('#site'), sk = !web ? 'search' : s.url.startsWith('https:') ? 'lock' : 'info';
+  const web = /^https?:/.test(s.url), si = $('#site'), sk = !web ? 'search' : s.url.startsWith('https:') && !s.unsure ? 'lock' : 'info';
   if (si.dataset.k !== sk) { si.dataset.k = sk; si.replaceChildren(icon(sk)); }
   $('#star').classList.toggle('on', s.marked); $('#star').hidden = !web || s.internal; $('#key').hidden = !s.login; $('#pip').disabled = s.internal;
   const z = $('#zoomchip'); z.hidden = s.zoom === 100; z.textContent = s.zoom + '%';
