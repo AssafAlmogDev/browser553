@@ -779,6 +779,7 @@ ctx.plainOnly = (...a) => shieldKit.plainOnly(...a);
   ctx.lastNight = JSON.stringify([s.night, nightNow(s.night)]);
 
   const tabOf = (wc) => ctx.tabs.get(wc.id);
+  for (const type of ['frame', 'service-worker']) ctx.session.registerPreloadScript({ id: 'b553-ext-' + type, type, filePath: path.join(__dirname, 'preload-ext.js') });
   ctx.extensions = new ElectronChromeExtensions({
     session: ctx.session,
     createTab: async (d) => {
