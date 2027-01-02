@@ -1,6 +1,8 @@
 'use strict';
 // Runs in every frame. Asks for this page's protections and applies them before the page's scripts start.
 const { ipcRenderer, webFrame } = require('electron');
+// A video was popped out: its window gets better edges, a see-through button and a much smaller size (src/pipframe.js).
+for (const k of ['enterpictureinpicture', 'browser553-popped']) document.addEventListener(k, () => ipcRenderer.send('browser553:popped'), true);
 if (/^(https?|about|blob|data):$/.test(location.protocol)) {
   // A page may not call part of itself the window's title bar: that part would drag the browser instead of being clicked, and Windows keeps it after you leave the page.
   webFrame.insertCSS('*,::before,::after{-webkit-app-region:none!important}', { cssOrigin: 'user' });

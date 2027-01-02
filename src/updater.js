@@ -25,9 +25,11 @@ module.exports = (ctx, CMD, { broadcast, root, saveSettings }) => {
   }
   async function check(force) {
     if (force || Date.now() - (st().appChecked || 0) > S().updateEvery * 3600e3 - 60000) {
-      const n = await newest(); if (n.error) return { ...view(), error: n.error }; if (!n.v) return view(); if (job && st().app?.v !== n.v && !busy()) await drop(); st().app = n; st().appChecked = Date.now(); ctx.updates.save(); tell();
+      const n = await newest(); if (n.error) return { ...view(), error: n.error }; if (!n.v || busy()) return view(); /* what is being downloaded keeps its own name */ if (job && st().app?.v !== n.v && !busy()) await drop(); st().app = n; st().appChecked = Date.now(); ctx.updates.save(); tell();
     } return view();
   }
+  // Before something is offered or downloaded by your own click: is it still the newest? Waits a few seconds at most; a later answer changes the open box.
+  const fresh = async (ms = 3000) => { if (busy() || Date.now() - (st().appChecked || 0) < 60000) return; await Promise.race([check(true).catch(() => {}), new Promise((r) => setTimeout(r, ms))]); };
   const drop = async () => { job = null; waiting = false; st().ready = null; ctx.updates.save(); await fs.promises.rm(dir(), { recursive: true, force: true }).catch(() => {}); };
   async function load() {
     const u = st().app; if (busy()) return; if (job?.state === 'ready') return tell(); if (!view().newer || !u?.url || !view().can) { shell.openExternal(PAGE); return; }
@@ -65,8 +67,8 @@ module.exports = (ctx, CMD, { broadcast, root, saveSettings }) => {
   if (!ctx.testDir) { setTimeout(() => { hello(); look().catch(() => {}); }, 6000); setInterval(() => look().catch(() => {}), 15 * 60e3).unref?.(); }
   ctx.updateLook = look; ctx.updateHello = hello;
   Object.assign(CMD, {
-    appUpdate: () => view(), appUpdateShow: (w) => offer(w), appUpdateCheck: async (w) => { const v = await check(true); offer(w, v.error ? { error: v.error } : {}); return v; },
-    appUpdateYes: () => load(), appUpdateStop: async () => { if (busy()) { stop?.abort(); return; } await drop(); tell(); },
+    appUpdate: () => view(), appUpdateShow: async (w) => { await fresh(); offer(w); }, appUpdateCheck: async (w) => { const v = await check(true); offer(w, v.error ? { error: v.error } : {}); return v; },
+    appUpdateYes: async () => { if (job?.state !== 'ready') await fresh(5000); return load(); }, appUpdateStop: async () => { if (busy()) { stop?.abort(); return; } await drop(); tell(); },
     appUpdateNow: async () => { if (job?.state !== 'ready') return; try { await atClose('open'); } catch (e) { job = { state: 'failed', error: e.message, got: 0, size: 0 }; return tell(); } if (!ctx.updateRun) app.quit(); },
     appUpdateLater: async (w) => { if (job?.state === 'ready') await atClose('quiet'); w.hideOverlay(); },
     appUpdateNo: async (w, never) => { const v = st().app?.v; w.hideOverlay(); if (never) st().appSkip = v; else st().appPause = { v, until: Date.now() + 864e5 }; st().shown = null; if (busy()) stop?.abort(); else await drop(); /* also when it was going to install by itself */ ctx.updates.save(); tell(); }, appUpdatePage: (w) => { w.hideOverlay(); w.addTab({ url: PAGE }); }, appUpdateSettings: (w) => { w.hideOverlay(); w.open('settings/#updates'); }, appUpdateForget: () => { st().appSkip = null; st().appPause = null; st().shown = null; ctx.updates.save(); tell(); return view(); },

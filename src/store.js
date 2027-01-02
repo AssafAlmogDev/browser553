@@ -139,6 +139,8 @@ const DEFAULTS = {
   newTabPage: '',
   ntHole: true,
   ntGreeting: true,
+  ntReact: true,          // new tabs joke about what you are doing
+  weekend: 'auto',        // auto | sat-sun | fri-sat | thu-fri | fri | sat | sun
   greetings: 'mix',       // mix | mine | plain
   myGreetings: [],
   ntClock: 'off',         // off | digital | big

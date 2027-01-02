@@ -7,7 +7,10 @@ const { Worker } = require('worker_threads');
 const { app, ipcMain } = require('electron');
 const { parse } = require('tldts-experimental');
 const shield = require('./page-shield'), youtube = require('./yt-rules');
-const { file } = require('./store');
+const { file, JsonFile } = require('./store');
+const inList = (l, v) => { let a = 0, b = l.length - 1; while (a <= b) { const m = (a + b) >> 1; if (l[m] === v) return true; if (l[m] < v) a = m + 1; else b = m - 1; } return false; };
+// An ad, a tracker, or something else such as a cookie notice. Rules the blocker merged have no list of their own any more; there the address decides.
+const kindOf = (url, filter, ids) => { if (filter && ids && !String(filter).startsWith('(?:')) { const id = filter.getId() >>> 0; if (inList(ids.track, id)) return 'trackers'; return inList(ids.other, id) ? 'other' : 'ads'; } return /(^|[^a-z])(ads?|adv|advert\w*|ad(server|sense|unit|choices|sys|nxs|form)\w*|banners?|sponsor\w*|prebid|doubleclick|googlesyndication|taboola|outbrain|criteo)([^a-z]|$)/i.test(url) ? 'ads' : 'trackers'; };
 
 // google.co.il, google.de and so on belong with google.com.
 const domain = (u) => { try { const p = parse(u), d = p.domain || p.hostname || ''; return /^google\.(com?\.)?[a-z]{2}$/.test(d) ? 'google.com' : d; } catch { return ''; } };
@@ -21,7 +24,8 @@ const JUNK = /^(utm_\w+|fbclid|gclid|gclsrc|dclid|gbraid|wbraid|msclkid|mc_eid|m
 const BRAVE = 'https://raw.githubusercontent.com/brave/adblock-lists/master/';
 const EXTRA = [BRAVE + 'brave-unbreak.txt', BRAVE + 'brave-lists/brave-firstparty.txt', BRAVE + 'brave-lists/brave-specific.txt'];
 
-module.exports = function setup(ctx) {
+module.exports = Object.assign(setup, { kindOf });
+function setup(ctx) {
   const S = () => ctx.settings.data, seedBase = crypto.randomBytes(16);
   // Pages without encryption: tried securely first, and otherwise only after a warning, unless you trust the site.
   const httpAllowed = new Set(), upgraded = new Map(), stopped = new Map(), plainOk = (h) => httpAllowed.has(h) || S().httpTrusted.includes(h);
@@ -33,7 +37,10 @@ module.exports = function setup(ctx) {
   const adRule = ctx.adRule = (url) => { const h = hostname(url); return S().adblockOff.find((d) => h === d || h.endsWith('.' + d)) || ''; };
   const adsOn = (url) => S().adblock !== 'off' && !!ctx.blocker && !adRule(url) && !(ctx.adPause > Date.now());
   const allowed = (top, url) => { const l = S().adAllow; if (!l.length) return false; const a = domain(top) || hostname(top), b = domain(url) || hostname(url); return l.some((x) => x.site === a && x.host === b); };
-  let kit;
+  let kit, ids = null;
+  // How many were stopped since the start. Only two numbers and a date, and nothing from private tabs.
+  const totals = ctx.adTotals = new JsonFile('blocked.json', { ads: 0, trackers: 0, since: 0 }); let saving = 0;
+  const readIds = async (cache) => { try { const b = await fs.promises.readFile(cache + '.ids'), a = new Uint32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)); ids = { track: a.subarray(1, 1 + a[0]), other: a.subarray(1 + a[0]) }; } catch { ids = null; } };
 
   async function load(force) {
     if (S().adblock === 'off') return;
@@ -43,22 +50,22 @@ module.exports = function setup(ctx) {
     const lists = [...(level === 'strong' ? [...kit.fullLists, ...EXTRA] : kit.adsAndTrackingLists), ...S().adLists];
     const use = (e) => { if (S().adblock === level) { ctx.blocker = e; ctx.blockerLevel = level; } }; // you may have picked another level meanwhile
     const engine = async (from = cache) => kit.FiltersEngine.deserialize(await fs.promises.readFile(from));
-    const stale = force || !fs.existsSync(cache) || Date.now() - fs.statSync(cache).mtimeMs > 86400e3;
+    const stale = force || !fs.existsSync(cache) || !fs.existsSync(cache + '.ids') || Date.now() - fs.statSync(cache).mtimeMs > 86400e3;
     // Start with yesterday's lists at once, then refresh in the background.
     if (!fs.existsSync(cache) && fs.existsSync(older)) fs.renameSync(older, cache + '.old'); const start = fs.existsSync(cache) ? cache : cache + '.old';
-    if (fs.existsSync(start) && !force) { try { use(await engine(start)); } catch (e) { console.error('Ad list cache:', e.message); } }
-    if (stale || !ctx.blocker) { try { await refresh(lists, cache); fs.rmSync(cache + '.old', { force: true }); use(await engine()); } catch (e) { console.error('Ad lists could not be updated:', e.message); } }
+    if (fs.existsSync(start) && !force) { try { await readIds(cache); use(await engine(start)); } catch (e) { console.error('Ad list cache:', e.message); } }
+    if (stale || !ctx.blocker) { try { await refresh(lists, cache); fs.rmSync(cache + '.old', { force: true }); await readIds(cache); use(await engine()); } catch (e) { console.error('Ad lists could not be updated:', e.message); } }
   }
   // Building the lists takes seconds, so it happens in a separate process. Pages keep loading meanwhile.
   async function refresh(lists, cache) {
     const own = (await Promise.all(youtube.SOURCES.map((u) => getList(u).catch(() => '')))).map(youtube.rules), fresh = own[0].length > 3 ? own.flat() : [];
     const w = new Worker(path.join(__dirname, 'lists-worker.js'), { workerData: { lists } });
     try {
-      const bytes = await new Promise((ok, no) => {
-        w.on('message', async (m) => { if (m.done) return ok(m.done); let text = await getList(m.url).catch((e) => { console.error('Ad list:', e.message); return null; }); if (text && fresh.length && /ublock-origin\/(quick-fixes|filters)\.txt$/.test(m.url)) text = youtube.without(text) + (/quick-fixes/.test(m.url) ? '\n' + fresh.join('\n') : ''); try { w.postMessage({ id: m.id, text }); } catch {} });
+      const made = await new Promise((ok, no) => {
+        w.on('message', async (m) => { if (m.done) return ok(m); let text = await getList(m.url).catch((e) => { console.error('Ad list:', e.message); return null; }); if (text && fresh.length && /ublock-origin\/(quick-fixes|filters)\.txt$/.test(m.url)) text = youtube.without(text) + (/quick-fixes/.test(m.url) ? '\n' + fresh.join('\n') : ''); try { w.postMessage({ id: m.id, text }); } catch {} });
         w.once('error', no); w.once('exit', (c) => no(new Error('stopped ' + c)));
       });
-      await fs.promises.writeFile(cache + '.tmp', bytes); await fs.promises.rename(cache + '.tmp', cache);
+      await fs.promises.writeFile(cache + '.ids', Buffer.from(made.ids.buffer)); await fs.promises.writeFile(cache + '.tmp', made.done); await fs.promises.rename(cache + '.tmp', cache);
     } finally { w.terminate(); }
   }
   const getList = async (url) => { try { const r = await ctx.session.fetch(url); if (!r.ok) throw new Error(url + ' ' + r.status); return await r.text(); } catch (e) { if (EXTRA.includes(url) || S().adLists.includes(url)) return ''; throw e; } };
@@ -66,7 +73,7 @@ module.exports = function setup(ctx) {
     let source = ''; try { source = (d.resourceType === 'subFrame' ? topOf(d) : d.frame && d.frame.url) || ''; } catch {}
     return kit.Request.fromRawDetails({ requestId: String(d.id), sourceUrl: /^http/.test(source) ? source : d.referrer || topOf(d), type: d.resourceType || 'other', url: d.url });
   };
-  const count = (d) => { ctx.blocked = (ctx.blocked || 0) + 1; const t = d.webContents && ctx.tabs.get(d.webContents.id); if (t) { t.blocked = (t.blocked || 0) + 1; const h = domain(d.url) || hostname(d.url), m = t.blocks = t.blocks || new Map(); if (m.has(h) || m.size < 300) m.set(h, (m.get(h) || 0) + 1); } };
+  const count = (d, filter, ses) => { ctx.blocked = (ctx.blocked || 0) + 1; if (ses === ctx.session) { const k = kindOf(d.url, filter, ids); if (k !== 'other') { totals.data[k]++; totals.data.since ||= Date.now(); if (!saving) saving = setTimeout(() => { saving = 0; totals.save(); }, 20000); } } const t = d.webContents && ctx.tabs.get(d.webContents.id); if (t) { t.blocked = (t.blocked || 0) + 1; const h = domain(d.url) || hostname(d.url), m = t.blocks = t.blocks || new Map(); if (m.has(h) || m.size < 300) m.set(h, (m.get(h) || 0) + 1); } };
 
   function clean(url) {
     if (!url.includes('?')) return url;
@@ -92,9 +99,9 @@ module.exports = function setup(ctx) {
         }
         const top = topOf(d);
         if (!adsOn(top) || /^(chrome-extension|browser553):/.test(top) || allowed(top, d.url)) return cb({});
-        const { redirect, match } = ctx.blocker.match(request(d));
-        if (redirect) { count(d); return cb({ redirectURL: redirect.dataUrl }); }
-        if (match) { count(d); return cb({ cancel: true }); }
+        const { redirect, match, filter } = ctx.blocker.match(request(d));
+        if (redirect) { count(d, filter, ses); return cb({ redirectURL: redirect.dataUrl }); }
+        if (match) { count(d, filter, ses); return cb({ cancel: true }); }
       } catch (e) { console.error('Request filter:', e.message); }
       cb({});
     });
@@ -169,4 +176,4 @@ module.exports = function setup(ctx) {
   const plainOnly = (id, url, code) => { const s = stopped.get(id); if (code === -20 && s) { stopped.delete(id); return s; } if (!S().httpWarn || !url.startsWith('https:')) return null; const h = hostname(url); return Date.now() - (upgraded.get(h) || 0) < 60000 && ([-100, -101, -102, -107, -118, -310, -324].includes(code) || (code <= -200 && code > -300)) ? 'http:' + url.slice(6) : null; };
   const listsAt = () => { try { return fs.statSync(file(`adblock-${S().adblock}-3.bin`)).mtimeMs; } catch { return 0; } };
   return { listsAt, load, guard, clean, domain, hostname, isLocal, httpAllowed, plainOnly };
-};
+}

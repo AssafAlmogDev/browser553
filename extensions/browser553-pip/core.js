@@ -31,7 +31,7 @@ var b553Pip = function (mode) {
         ms.setActionHandler('seekforward', () => { v.currentTime = Math.min(v.duration, v.currentTime + 10); });
       } catch {}
     }
-    try { await v.requestPictureInPicture(); return true; } catch (e) { return String(e && e.message); }
+    try { await v.requestPictureInPicture(); document.dispatchEvent(new Event('browser553-popped')); return true; } catch (e) { return String(e && e.message); }
   };
 
   if (mode === 'isOpen') return !!current();

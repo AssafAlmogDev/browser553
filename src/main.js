@@ -7,7 +7,7 @@ const { JsonFile, History, Vault, DEFAULTS, SEARCH, file } = require('./store');
 const { Browser553Window, earlyWindow, isInternal, isWeb } = require('./window');
 const { NAMES } = require('./groups');
 const { nightNow, nightCSS } = require('./night'), { siteLook } = require('./sitelook');
-const { pip } = require('./pip');
+const { frame, NEXT, hasNext } = require('./pipframe'), { pip } = require('./pip'), { Mood, weekend, DAYS: WEEKENDS } = require('./mood');
 const importer = require('./importer');
 const privacy = require('./privacy');
 const { Tor, proxyFor } = require('./tor');
@@ -66,7 +66,7 @@ searchUrl: (q) => { const [, u] = engine(), w = encodeURIComponent(q); return u.
 };
 const settings = () => ctx.settings.data;
 const engine = () => { const s = settings(), mine = s.engines.find((e) => e.id === s.search); return mine ? [mine.name, mine.url] : SEARCH[s.search] || SEARCH.google; };
-ctx.downloads = new Downloads(ctx);
+ctx.downloads = new Downloads(ctx); ctx.mood = new Mood(ctx);
 ctx.torrents = new Torrents(ctx);
 ctx.files = new Files(ctx);
 
@@ -275,11 +275,11 @@ function broadcast(name, data, only) {
     for (const t of w.tabs) if (t.wc && isInternal(t.wc.getURL())) t.wc.send('browser553:' + name, data);
   }
 }
-const publicSettings = () => ({ ...settings(), backupPass: !!settings().backupPass, mcpToken: undefined, privateWas: !!settings().privateWas, iconKey: ctx.icons.key, actions: Object.fromEntries(Object.entries(ACTIONS).map(([k, [label, usual]]) => [k, { label, usual, keys: settings().keys[k] ?? usual }])), pick: undefined, nightCSS: nightCSS(settings().night), nightNow: nightNow(settings().night), engineName: engine()[0], builtInEngines: Object.entries(SEARCH).map(([id, [name]]) => ({ id, name })) });
+const publicSettings = () => ({ ...settings(), weekendDays: weekend(settings().weekend, app.getLocaleCountryCode()), backupPass: !!settings().backupPass, mcpToken: undefined, privateWas: !!settings().privateWas, iconKey: ctx.icons.key, actions: Object.fromEntries(Object.entries(ACTIONS).map(([k, [label, usual]]) => [k, { label, usual, keys: settings().keys[k] ?? usual }])), pick: undefined, nightCSS: nightCSS(settings().night), nightNow: nightNow(settings().night), engineName: engine()[0], builtInEngines: Object.entries(SEARCH).map(([id, [name]]) => ({ id, name })) });
 const CHECK = {
   theme: (v) => typeof v === 'string', customThemes: (v) => Array.isArray(v) && v.every(Themes.valid), tabs: (v) => ['top', 'side'].includes(v),
   radius: (v) => v >= 0 && v <= 28, pattern: (v) => Themes.PATTERNS.some(([k]) => k === v), font: (v) => v in Themes.FONTS, shape: (v) => ['pill', 'attached', 'box', 'line'].includes(v), effect: (v) => Themes.EFFECTS.some(([k]) => k === v), name: (v) => typeof v === 'string' && v.length <= 40,
-  siteLook: (v) => ['off', 'colours', 'pattern'].includes(v), siteLookOff: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string'), darkSites: (v) => ['theme', 'light', 'dark'].includes(v), search: (v) => Object.hasOwn(SEARCH, v) || settings().engines.some((e) => e.id === v), engines: (v) => Array.isArray(v) && v.every((e) => e.id && e.name && /^https?:\/\/\S+/.test(e.url)),
+  weekend: (v) => v === 'auto' || Object.hasOwn(WEEKENDS, v), siteLook: (v) => ['off', 'colours', 'pattern'].includes(v), siteLookOff: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string'), darkSites: (v) => ['theme', 'light', 'dark'].includes(v), search: (v) => Object.hasOwn(SEARCH, v) || settings().engines.some((e) => e.id === v), engines: (v) => Array.isArray(v) && v.every((e) => e.id && e.name && /^https?:\/\/\S+/.test(e.url)),
   sites: (v) => Array.isArray(v) && v.every((x) => { try { return /^(https?|browser553):/.test(x.url) && !!new URL(x.url) && /^[\w./-]*$/.test(x.alias); } catch { return false; } }),
   sleepMinutes: (v) => [0, 1, 5, 15, 30, 60].includes(v), adblock: (v) => ['off', 'standard', 'strong'].includes(v), dns: (v) => Object.hasOwn(DNS, v), ip: (v) => ['direct', 'tor', 'proxy'].includes(v), proxy: (v) => v === '' || /^(socks5|socks4|https?):\/\/[\w.-]+:\d+$/i.test(v),
   certTrusted: (v) => !!v && typeof v === 'object' && !Array.isArray(v) && Object.values(v).every((x) => typeof x === 'string'), httpTrusted: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string'), streamLogins: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string'), adLists: (v) => Array.isArray(v) && v.every((u) => /^https:\/\//.test(u)), historyDays: (v) => [-1, 0, 1, 7, 30, 90, 365].includes(v), parts: (v) => v >= 1 && v <= 16, torrentUpload: (v) => v >= 1 && v <= 100000,
@@ -545,7 +545,7 @@ const CMD = {
     if (list.length === 1) fill(list[0]);
     else if (list.length) Menu.buildFromTemplate(list.map((p) => ({ label: p.username || '(no username)', click: () => fill(p) }))).popup({ window: w.win });
   },
-  newtab: () => ({ top: settings().shortcuts || ctx.history.top(8), blocked: ctx.blocked || 0 }),
+  mood: (w) => ctx.mood.now1(w), newtab: () => ({ top: settings().shortcuts || ctx.history.top(8), blocked: ctx.blocked || 0 }),
   history: (_w, q, offset) => ctx.history.recent(q || '', offset || 0), historyRemove: (_w, urls) => ctx.history.remove(urls), historyClear: () => ctx.history.clear(),
   historySince: (_w, ms) => ctx.history.since(+ms), historySite: (_w, host) => ctx.history.site(String(host)), historyCount: () => ctx.history.count(), historyTitle: (_w, url, title) => ctx.history.setTitle(url, String(title).slice(0, 300)),
   // --- cookies ---
@@ -654,7 +654,7 @@ const CMD = {
   unhide: (_w, host) => saveSettings({ hidden: settings().hidden.filter((x) => x.host !== host) }),
   adRefresh: () => shieldKit.load(true),
   // The ad blocker button.
-  adInfo: (w) => { const t = w.active, s = settings(), web = isWeb(t.shownUrl), site = web ? shieldKit.domain(t.shownUrl) || new URL(t.shownUrl).hostname : ''; return { site, level: s.adblock, on: web && !ctx.adRule(t.shownUrl), pause: Math.max(0, (ctx.adPause || 0) - Date.now()), here: t.blocked || 0, all: ctx.blocked || 0, list: [...(t.blocks || [])].sort((a, b) => b[1] - a[1]).slice(0, 60), allow: s.adAllow.filter((x) => x.site === site).map((x) => x.host), off: s.adblockOff, hid: s.hidden.filter((x) => web && x.host === new URL(t.shownUrl).hostname).length, at: shieldKit.listsAt() }; },
+  adTotals: () => ({ ...ctx.adTotals.data }), adInfo: (w) => { const t = w.active, s = settings(), web = isWeb(t.shownUrl), site = web ? shieldKit.domain(t.shownUrl) || new URL(t.shownUrl).hostname : ''; return { site, level: s.adblock, on: web && !ctx.adRule(t.shownUrl), pause: Math.max(0, (ctx.adPause || 0) - Date.now()), here: t.blocked || 0, all: ctx.blocked || 0, total: { ...ctx.adTotals.data }, list: [...(t.blocks || [])].sort((a, b) => b[1] - a[1]).slice(0, 60), allow: s.adAllow.filter((x) => x.site === site).map((x) => x.host), off: s.adblockOff, hid: s.hidden.filter((x) => web && x.host === new URL(t.shownUrl).hostname).length, at: shieldKit.listsAt() }; },
   adSite: (w, on) => { const t = w.active; if (!isWeb(t.shownUrl)) return; const site = shieldKit.domain(t.shownUrl) || new URL(t.shownUrl).hostname, rest = settings().adblockOff.filter((d) => { const h = new URL(t.shownUrl).hostname; return !(h === d || h.endsWith('.' + d)); }); saveSettings({ adblockOff: on ? rest : [...rest, site] }); t.wc.reloadIgnoringCache(); },
   adHost: (w, host, on) => { const t = w.active, site = shieldKit.domain(t.shownUrl) || new URL(t.shownUrl).hostname; saveSettings({ adAllow: [...settings().adAllow.filter((x) => !(x.site === site && x.host === host)), ...(on ? [{ site, host: String(host) }] : [])] }); t.wc.reloadIgnoringCache(); },
   adBack: (w, d) => { saveSettings({ adblockOff: settings().adblockOff.filter((x) => x !== d) }); },
@@ -714,6 +714,7 @@ ipcMain.handle('browser553', async (e, cmd, ...args) => {
   if (!ctx.mayCall(f.url, cmd, args)) throw new Error('This page isn’t allowed to do that.');
   ctx.from = ctx.tabs.get(e.sender.id) || null; try { return CMD[cmd](w, ...args); } finally { ctx.from = null; } // the page that asks isn't always the one in front
 });
+ipcMain.on('browser553:popped', (e) => { const f = e.senderFrame, next = f && hasNext(f.url) ? () => { try { if (!f.isDestroyed()) f.executeJavaScript(NEXT, true).catch(() => {}); } catch {} } : null; ctx.pipFrame = frame(process.pid, BrowserWindow.getAllWindows().filter((x) => !x.isDestroyed()).map((x) => x.getNativeWindowHandle().readBigUInt64LE()), next); });
 ipcMain.on('browser553:drm', async (e) => {
   const t = ctx.tabs.get(e.sender.id), b = protect.chosen(settings()); if (!t || !b || t.hush || settings().protectedIn === 'off') return; const h = new URL(t.url).hostname; if (settings().protectedNever.includes(h)) return;
   const r = await t.win.ask(`${h} plays protected video or music, which only works in some browsers. Open it in ${b.name}?`, ['Open in ' + b.name, 'Always for this site', 'Not here'], { tab: t, key: 'drm' });
@@ -853,6 +854,6 @@ app.on('before-quit', (e) => {
 });
 app.on('window-all-closed', () => app.quit());
 ctx.logError = logError;
-app.on('will-quit', () => { ctx.uploadClean?.(); for (const f of [ctx.settings, ctx.bookmarks, ctx.permissions, ctx.neverSave, ctx.extSeen, ctx.updates, ctx.prices, ctx.permTimes, ctx.downloads.store, ctx.planner && ctx.planner.store]) if (f && (f.timer || f.busy)) f.flush(); if (ctx.history) ctx.history.db.close(); });
+app.on('will-quit', () => { ctx.uploadClean?.(); try { ctx.adTotals?.flush(); } catch {} for (const f of [ctx.settings, ctx.bookmarks, ctx.permissions, ctx.neverSave, ctx.extSeen, ctx.updates, ctx.prices, ctx.permTimes, ctx.downloads.store, ctx.planner && ctx.planner.store]) if (f && (f.timer || f.busy)) f.flush(); if (ctx.history) ctx.history.db.close(); });
 
 module.exports = { ctx, CMD, saveSettings, toUrl };

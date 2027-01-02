@@ -399,6 +399,7 @@ class Browser553Window {
     if (o.group === undefined && o.after?.group && (o.url || o.webContents)) o = { ...o, group: o.after.group }; if (o.group && !this.group(o.group)) o = { ...o, group: null };
     const s = this.ctx.settings.data; if (!o.url && !o.webContents) o = { ...o, url: this.ctx.newTabUrl() }; if (!o.after && o.index == null && !o.asleep && s.tabPlace === 'next' && this.active) o = { ...o, after: this.active };
     const t = new Tab(this, o);
+    if (o.active !== false && !o.asleep) this.ctx.mood?.leave(this, t);
     const at = o.index ?? (o.after ? this.tabs.indexOf(o.after) + 1 : this.tabs.length);
     this.tabs.splice(Math.max(at, this.tabs.filter((x) => x.pinned && x !== t).length * (t.pinned ? 0 : 1)), 0, t); if (this.groups.length) this.tidyGroups();
     if (o.active !== false) this.activate(t);
@@ -438,7 +439,7 @@ class Browser553Window {
     if (this.tabs.length === 1 && this.ctx.settings.data.lastTab === 'newtab' && !/^browser553:\/\/newtab/.test(t.url)) this.addTab({ active: false });
     const mate = this.panes && this.panes.tabs.includes(t) ? this.panes.tabs.find((x) => x !== t) : null; if (mate) this.unsplit(t, true);
     try { if (t.wc && !t.wc.isDestroyed()) t.snapshot(); } catch {}
-    if (!isInternal(t.url) && !t.priv) { this.closed.push({ url: t.url, title: t.title, icon: t.icon, history: t.history, pinned: t.pinned, group: t.group, index: i }); this.closed.splice(0, this.closed.length - 25); }
+    if (!isInternal(t.url) && !t.priv) { this.closedAt = [...(this.closedAt || []).slice(-20), Date.now()]; this.closed.push({ url: t.url, title: t.title, icon: t.icon, history: t.history, pinned: t.pinned, group: t.group, index: i }); this.closed.splice(0, this.closed.length - 25); }
     if (this.fullscreenTab === t) this.setPageFullscreen(null, false);
     this.tabs.splice(i, 1);
     if (this.active === t) {

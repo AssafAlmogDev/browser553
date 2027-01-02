@@ -205,6 +205,7 @@ async function adsBox() {
   const rows = [...r.allow.map((x) => line(x)), ...r.list.filter(([x]) => !r.allow.includes(x)).map(([x, n]) => line(x, n))], others = r.off.filter((d) => d !== r.site), up = h('button', { className: 'btn sm', onclick: async () => { up.disabled = true; up.textContent = 'Updating…'; await call('adRefresh'); up.textContent = 'Updated'; } }, 'Update lists');
   box.replaceChildren(...[title('Ad blocker'),
     r.site && h('div', { className: 'line' }, icon('shield'), h('span', { style: { flex: 1 } }, h('b', {}, r.site), h('small', { className: 'say', style: { margin: 0 } }, r.level === 'off' ? 'Off on every site' : r.pause ? `Paused for ${Math.ceil(r.pause / 60000)} more minutes` : r.on ? `${num(r.here)} blocked on this page` : 'Ads are allowed here')), sw),
+    (r.total.ads + r.total.trackers) > 0 && h('p', { className: 'say', id: 'adsum' }, `Stopped so far: ${num(r.total.ads)} ads and ${num(r.total.trackers)} trackers`),
     h('label', { className: 'say' }, 'On every site'), seg,
     r.level !== 'off' && h('div', { className: 'line' }, r.pause ? h('button', { className: 'btn sm main', onclick: async () => { await call('adPause', 0); again(); } }, 'Turn back on') : h('button', { className: 'btn sm', onclick: async () => { await call('adPause', 60); again(); } }, 'Pause for an hour'), up),
     rows.length > 0 && h('details', {}, h('summary', {}, 'What was blocked here'), h('p', { className: 'say' }, 'Something missing on the page? Allow one of these.'), h('div', { className: 'cks' }, rows)),

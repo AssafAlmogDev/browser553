@@ -1,7 +1,9 @@
 const pal = $('#pal'), q = $('#q');
 let said = '', saidFor = '';
 function hello() {
-  const k = [S.name, S.greetings, S.myGreetings.join()].join('|'); if (k !== saidFor) { saidFor = k; said = greeting(); } $('#hi').textContent = said; $('#hi').hidden = !S.ntGreeting;
+  const k = [S.name, S.greetings, S.myGreetings.join(), S.weekendDays.join()].join('|');
+  // The first line waits a moment to hear what you were doing. Later changes only need another ordinary one.
+  if (k !== saidFor) { const first = !saidFor && S.greetings === 'mix' && S.ntReact && S.ntGreeting; saidFor = k; if (!first) said = greeting(); else Promise.race([call('mood').catch(() => null), new Promise((r) => setTimeout(r, 1800, null))]).then((m) => { said = react(m) || greeting(); $('#hi').textContent = said; }); } $('#hi').textContent = said || '\u00a0'; $('#hi').hidden = !S.ntGreeting;
   pal.hidden = !S.ntHole; $('#f').hidden = !S.ntSearch; $('#tiles').style.setProperty('--n', S.ntColumns); $('#tiles').hidden = !S.ntTiles; $('#clk').hidden = S.ntClock === 'off'; $('#clk').className = S.ntClock;
   const b = $('#back'); b.style.backgroundImage = S.ntBack ? `linear-gradient(rgb(0 0 0/${S.ntDim}%),rgb(0 0 0/${S.ntDim}%)),url("${S.ntBack}")` : ''; document.body.classList.toggle('pic', !!S.ntBack);
   const n = $('#nt'); n.hidden = !S.ntNote; if (document.activeElement !== n) n.value = S.ntNoteText; tick();
@@ -43,4 +45,4 @@ onSettings(() => { if (S.ntRandom === 'off') { if (mix && !mix.once) mix = null;
 $('#dice').onclick = async () => { if (S.ntBack) return tell('This page has a picture. Take it away in the settings to see backgrounds.'); roll(S.ntRandom === 'all'); mix.once = true; if (S.ntRandom === 'off') tell('Want a new one on every tab? Choose “Random background” in the settings of this page.'); };
 $('#upd').onclick = () => { tell('Checking…'); call('appUpdateCheck').catch(() => tell('Could not check')); };
 // A red dot when there is a new version of the browser, unless you ignored it or don't want to be told.
-{ const show = (v) => { const on = v.newer && !v.ignored && v.mode !== 'off', n = $('#news'); n.hidden = !on; $('#upd').classList.toggle('dot', on); $('span', n).textContent = v.job?.state === 'ready' ? 'Update ready' : v.job && v.job.state !== 'failed' ? 'Updating…' : 'Browser update'; }; $('#news').onclick = () => call('appUpdateShow'); browser553.on('app-update', show); onSettings(() => call('appUpdate').then(show)); }
+{ const show = (v) => { const on = v.newer && !v.ignored && v.mode !== 'off', n = $('#news'); n.hidden = !on; $('#upd').classList.toggle('dot', on); $('span', n).textContent = v.job?.state === 'ready' ? 'Update ready' : v.job && v.job.state !== 'failed' ? 'Updating…' : 'Update to ' + v.v; }; $('#news').onclick = () => { $('#news span').textContent = 'One moment…'; call('appUpdateShow').catch(() => {}).then(() => call('appUpdate')).then(show); }; browser553.on('app-update', show); onSettings(() => call('appUpdate').then(show)); }
